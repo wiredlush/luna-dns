@@ -15,6 +15,30 @@ type userResponse struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+func (s *Server) getTheme(c *fiber.Ctx) error {
+	c.Set("Cache-Control", "no-store")
+	username := s.sessions.username(c.Cookies("session"))
+	user, err := s.db.FindByUsername(username)
+	if err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to load theme"})
+	}
+	return c.JSON(fiber.Map{"dark_mode": user.DarkMode})
+}
+
+func (s *Server) saveTheme(c *fiber.Ctx) error {
+	var req struct {
+		DarkMode *bool `json:"dark_mode"`
+	}
+	if err := c.BodyParser(&req); err != nil || req.DarkMode == nil {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Expected a dark_mode boolean"})
+	}
+	username := s.sessions.username(c.Cookies("session"))
+	if err := s.db.SetDarkMode(username, *req.DarkMode); err != nil {
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to save theme"})
+	}
+	return c.JSON(fiber.Map{"dark_mode": *req.DarkMode})
+}
+
 func (s *Server) listUsers(c *fiber.Ctx) error {
 	users, err := s.db.ListUsers()
 	if err != nil {

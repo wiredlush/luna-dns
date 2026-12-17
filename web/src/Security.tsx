@@ -35,10 +35,10 @@ function getStrength(pw: string): Strength {
 }
 
 const strengthColor: Record<Strength, string> = {
-  weak: "#dc2626",
-  fair: "#f59e0b",
-  good: "#3b82f6",
-  strong: "#16a34a",
+  weak: colors.danger,
+  fair: "var(--warning)",
+  good: "var(--blue)",
+  strong: colors.success,
 };
 
 const strengthWidth: Record<Strength, string> = {
@@ -66,13 +66,13 @@ interface AuditEntry {
 }
 
 const actionColors: Record<string, string> = {
-  login: "#16a34a",
-  login_failed: "#dc2626",
-  logout: "#64748b",
-  logout_all: "#64748b",
-  password_change: "#f59e0b",
-  user_create: "#3b82f6",
-  user_delete: "#dc2626",
+  login: colors.success,
+  login_failed: colors.danger,
+  logout: colors.navText,
+  logout_all: colors.navText,
+  password_change: "var(--warning)",
+  user_create: "var(--blue)",
+  user_delete: colors.danger,
 };
 
 const actionLabels: Record<string, string> = {
@@ -218,7 +218,7 @@ export default function Security() {
               style={inputStyle}
             />
             {tooShort && (
-              <span style={{ fontSize: "0.75rem", color: "#dc2626" }}>
+              <span style={{ fontSize: "0.75rem", color: colors.danger }}>
                 Must be at least 8 characters
               </span>
             )}
@@ -260,11 +260,11 @@ export default function Security() {
               required
               style={{
                 ...inputStyle,
-                borderColor: mismatch ? "#dc2626" : "#e5e7eb",
+                borderColor: mismatch ? colors.danger : colors.border,
               }}
             />
             {mismatch && (
-              <span style={{ fontSize: "0.75rem", color: "#dc2626" }}>
+              <span style={{ fontSize: "0.75rem", color: colors.danger }}>
                 Passwords do not match
               </span>
             )}
@@ -284,7 +284,7 @@ export default function Security() {
                 gap: "0.3rem",
                 padding: "0.6rem 1.2rem",
                 background: canSubmit ? colors.primary : colors.border,
-                color: canSubmit ? "#fff" : "#9ca3af",
+                color: canSubmit ? "#fff" : "var(--subtle)",
                 border: "none",
                 borderRadius: "6px",
                 cursor: canSubmit ? "pointer" : "not-allowed",
@@ -330,8 +330,8 @@ export default function Security() {
               gap: "0.3rem",
               padding: "0.6rem 1.2rem",
               background: "transparent",
-              color: colors.primary,
-              border: `1px solid ${colors.primary}`,
+              color: colors.accent,
+              border: `1px solid ${colors.accent}`,
               borderRadius: "6px",
               cursor: "pointer",
               fontSize: "0.8rem",
@@ -410,7 +410,7 @@ export default function Security() {
                     </span>
                   </td>
                   <td style={tdStyle}>
-                    {s.current && <Badge color="#16a34a">Current</Badge>}
+                    {s.current && <Badge color={colors.success}>Current</Badge>}
                   </td>
                 </tr>
               ))}
@@ -507,7 +507,7 @@ export default function Security() {
                     colSpan={5}
                     style={{
                       ...tdStyle,
-                      color: "#64748b",
+                      color: colors.navText,
                       textAlign: "center",
                     }}>
                     No entries yet
@@ -527,7 +527,7 @@ export default function Security() {
               paddingTop: "0.75rem",
               borderTop: `1px solid ${colors.border}`,
               fontSize: "0.8rem",
-              color: "#64748b",
+              color: colors.navText,
             }}>
             <span>
               {auditPage * auditPerPage + 1}–
@@ -557,7 +557,7 @@ export default function Security() {
 
 const cardStyle: React.CSSProperties = {
   width: "100%",
-  background: "#fff",
+  background: colors.surface,
   borderRadius: "8px",
   border: `1px solid ${colors.border}`,
   padding: "1.5rem",
@@ -578,10 +578,10 @@ const cardTitleStyle: React.CSSProperties = {
 const inputStyle: React.CSSProperties = {
   width: "100%",
   padding: "0.6rem 0.8rem",
-  background: "#f9fafb",
-  border: "1px solid #e5e7eb",
+  background: colors.inputBg,
+  border: "1px solid var(--border)",
   borderRadius: "6px",
-  color: "#111",
+  color: colors.text,
   fontSize: "0.9rem",
   fontFamily: "inherit",
   boxSizing: "border-box",
@@ -592,7 +592,7 @@ const thStyle: React.CSSProperties = {
   fontWeight: 600,
   fontSize: "0.75rem",
   textTransform: "uppercase",
-  color: "#64748b",
+  color: colors.navText,
 };
 
 const thInnerStyle: React.CSSProperties = {
@@ -605,7 +605,7 @@ const cellIconStyle: React.CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
   gap: "0.4rem",
-  color: "#64748b",
+  color: colors.navText,
 };
 
 const tdStyle: React.CSSProperties = {
@@ -618,9 +618,9 @@ function paginationBtnStyle(disabled: boolean): React.CSSProperties {
     alignItems: "center",
     padding: "0.3rem",
     background: "transparent",
-    border: `1px solid ${disabled ? colors.border : "#d1d5db"}`,
+    border: `1px solid ${disabled ? colors.border : "var(--border-strong)"}`,
     borderRadius: "4px",
-    color: disabled ? "#d1d5db" : "#374151",
+    color: disabled ? "var(--border-strong)" : "var(--secondary)",
     cursor: disabled ? "not-allowed" : "pointer",
   };
 }

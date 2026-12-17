@@ -158,7 +158,7 @@ func (s *Server) handleLogin(c *fiber.Ctx) error {
 		Expires:  time.Now().Add(sessionTTL),
 	})
 
-	return c.JSON(fiber.Map{"ok": true})
+	return c.JSON(fiber.Map{"ok": true, "dark_mode": user.DarkMode})
 }
 
 func (s *Server) handleLogout(c *fiber.Ctx) error {

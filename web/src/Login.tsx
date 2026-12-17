@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { colors } from "./theme";
 
-export default function Login({ onLogin }: { onLogin: () => void }) {
+export default function Login({ onLogin }: { onLogin: (dark: boolean) => void }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -25,7 +25,8 @@ export default function Login({ onLogin }: { onLogin: () => void }) {
         return;
       }
 
-      onLogin();
+      const user = await res.json();
+      onLogin(user.dark_mode);
     } catch {
       setError("Network error");
     } finally {
@@ -41,7 +42,7 @@ export default function Login({ onLogin }: { onLogin: () => void }) {
         justifyContent: "center",
         alignItems: "center",
         height: "100%",
-        background: "#fff",
+        background: colors.bg,
       }}>
       <img
         src="/logo.svg"
@@ -89,10 +90,10 @@ export default function Login({ onLogin }: { onLogin: () => void }) {
             overflow: "hidden",
             background: "rgba(239, 65, 54, 0.08)",
             border: error
-              ? `1px solid ${colors.primary}`
+              ? `1px solid ${colors.accent}`
               : "1px solid transparent",
             borderRadius: "8px",
-            color: colors.primary,
+            color: colors.accent,
             fontSize: "0.875rem",
             fontWeight: 500,
             transition: "all 0.3s ease",
@@ -121,10 +122,10 @@ export default function Login({ onLogin }: { onLogin: () => void }) {
 
 const inputStyle: React.CSSProperties = {
   padding: "0.75rem 1rem",
-  background: "#f9fafb",
-  border: "1px solid #e5e7eb",
+  background: colors.inputBg,
+  border: "1px solid var(--border)",
   borderRadius: "8px",
-  color: "#111",
+  color: colors.text,
   fontSize: "0.95rem",
   transition: "border-color 0.2s, background 0.2s",
 };

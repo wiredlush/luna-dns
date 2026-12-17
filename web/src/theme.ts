@@ -1,10 +1,24 @@
 export const colors = {
-  primary: "rgb(239, 65, 54)",
-  navbar: "#f3f4f6",
-  navText: "#64748b",
-  navActive: "#111",
-  bg: "#fff",
-  text: "#111",
-  border: "#e5e7eb",
-  inputBg: "#f9fafb",
+  primary: "var(--brand)",
+  accent: "var(--accent)",
+  navbar: "var(--navbar)",
+  navText: "var(--muted)",
+  bg: "var(--page)",
+  surface: "var(--surface)",
+  text: "var(--text)",
+  border: "var(--border)",
+  inputBg: "var(--input)",
+  danger: "var(--danger)",
+  success: "var(--success)",
 };
+
+export function applyTheme(dark: boolean) {
+  const theme = dark ? "dark" : "light";
+  document.documentElement.dataset.theme = theme;
+  try {
+    // Remember the last appearance for the login screen and the first paint.
+    localStorage.setItem("luna-theme", theme);
+  } catch {
+    // Browser storage is optional.
+  }
+}

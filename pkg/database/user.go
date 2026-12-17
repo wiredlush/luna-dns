@@ -16,6 +16,7 @@ type User struct {
 	gorm.Model
 	Username string `gorm:"uniqueIndex;not null"`
 	Password string `gorm:"not null"`
+	DarkMode bool   `gorm:"not null;default:false"`
 }
 
 func (u *User) SetPassword(plain string) error {
@@ -94,7 +95,18 @@ func (d *Database) UpdatePassword(username, password string) error {
 		return err
 	}
 
-	return d.db.Save(user).Error
+	return d.db.Model(user).Update("password", user.Password).Error
+}
+
+func (d *Database) SetDarkMode(username string, enabled bool) error {
+	result := d.db.Model(&User{}).Where("username = ?", username).Update("dark_mode", enabled)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 func (d *Database) seedDefaultAdmin() error {

@@ -1,11 +1,51 @@
+version: 2
+
 project_name: luna-dns
 
 env:
   - CGO_ENABLED=0
 
+before:
+  hooks:
+    - make frontend
+
 builds:
-  - main: ./cmd/luna-dns/
+  - id: web
+    main: ./cmd/luna-dns/
     binary: luna-dns
+    tags:
+      - web
+    goos:
+      - windows
+      - linux
+      - darwin
+      - freebsd
+    goarch:
+      - amd64
+      - "386"
+      - arm
+      - arm64
+    ignore:
+      - goos: darwin
+        goarch: "386"
+      - goos: darwin
+        goarch: arm
+      - goos: windows
+        goarch: "386"
+      - goos: windows
+        goarch: arm
+      - goos: windows
+        goarch: arm64
+      - goos: freebsd
+        goarch: arm
+    flags:
+      - -trimpath
+    ldflags:
+      - -s
+      - -w
+  - id: cli
+    main: ./cmd/luna-dns/
+    binary: luna-dns-cli
     goos:
       - windows
       - linux
@@ -36,9 +76,16 @@ builds:
       - -w
 
 archives:
-  - name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+  - id: web
+    ids: [web]
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}{{ if .Arm }}v{{ .Arm }}{{ end }}"
     wrap_in_directory: true
-    format: zip
+    formats: [zip]
+  - id: cli
+    ids: [cli]
+    name_template: "{{ .ProjectName }}-cli_{{ .Os }}_{{ .Arch }}{{ if .Arm }}v{{ .Arm }}{{ end }}"
+    wrap_in_directory: true
+    formats: [zip]
 
 checksum:
   name_template: "{{ .ProjectName }}_checksums.txt"

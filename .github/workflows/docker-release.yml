@@ -27,5 +27,10 @@ jobs:
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - name: Publish Docker Images
         run: |
-          docker buildx build --platform=linux/amd64,linux/arm/v7,linux/arm64/v8 -t wiredlush/luna-dns:$RELEASE_VERSION --push .
-          docker buildx build --platform=linux/amd64,linux/arm/v7,linux/arm64/v8 -t wiredlush/luna-dns:latest --push .
+          image=wiredlush/luna-dns
+          platforms=linux/amd64,linux/arm/v7,linux/arm64
+          docker buildx build --platform="$platforms" --target cli \
+            -t "$image:cli" -t "$image:$RELEASE_VERSION-cli" \
+            -t "$image:latest" -t "$image:$RELEASE_VERSION" --push .
+          docker buildx build --platform="$platforms" --target web \
+            -t "$image:web" -t "$image:$RELEASE_VERSION-web" --push .

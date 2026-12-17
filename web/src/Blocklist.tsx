@@ -193,7 +193,7 @@ export default function Blocklist() {
           style={{
             position: "fixed",
             inset: 0,
-            background: "rgba(0,0,0,0.4)",
+            background: "var(--overlay)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -202,7 +202,7 @@ export default function Blocklist() {
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
-              background: "#fff",
+              background: colors.surface,
               borderRadius: "8px",
               padding: "1.5rem",
               width: "100%",
@@ -240,7 +240,7 @@ export default function Blocklist() {
                   background: "transparent",
                   border: "none",
                   cursor: "pointer",
-                  color: "#64748b",
+                  color: colors.navText,
                 }}>
                 <X size={18} />
               </button>
@@ -281,7 +281,7 @@ export default function Blocklist() {
                   gap: "0.3rem",
                   padding: "0.6rem 1.2rem",
                   background: domain ? colors.primary : colors.border,
-                  color: domain ? "#fff" : "#9ca3af",
+                  color: domain ? "#fff" : "var(--subtle)",
                   border: "none",
                   borderRadius: "6px",
                   cursor: domain ? "pointer" : "not-allowed",
@@ -302,7 +302,7 @@ export default function Blocklist() {
           style={{
             position: "fixed",
             inset: 0,
-            background: "rgba(0,0,0,0.4)",
+            background: "var(--overlay)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -311,7 +311,7 @@ export default function Blocklist() {
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
-              background: "#fff",
+              background: colors.surface,
               borderRadius: "8px",
               padding: "1.5rem",
               width: "100%",
@@ -349,7 +349,7 @@ export default function Blocklist() {
                   background: "transparent",
                   border: "none",
                   cursor: "pointer",
-                  color: "#64748b",
+                  color: colors.navText,
                 }}>
                 <X size={18} />
               </button>
@@ -364,7 +364,7 @@ export default function Blocklist() {
                 style={{
                   margin: 0,
                   fontSize: "0.8rem",
-                  color: "#64748b",
+                  color: colors.navText,
                   lineHeight: 1.5,
                 }}>
                 Supports plain domain lists, AdBlock Plus and hosts file
@@ -390,7 +390,7 @@ export default function Blocklist() {
                   gap: "0.3rem",
                   padding: "0.6rem 1.2rem",
                   background: uploading ? colors.border : colors.primary,
-                  color: uploading ? "#9ca3af" : "#fff",
+                  color: uploading ? "var(--subtle)" : "#fff",
                   border: "none",
                   borderRadius: "6px",
                   cursor: uploading ? "not-allowed" : "pointer",
@@ -424,7 +424,7 @@ export default function Blocklist() {
           style={{
             margin: "0 0 0.75rem",
             fontSize: "0.8rem",
-            color: "#64748b",
+            color: colors.navText,
             lineHeight: 1.5,
           }}>
           Blocked domains resolve to 0.0.0.0. Supports wildcards like
@@ -443,7 +443,7 @@ export default function Blocklist() {
               left: "0.6rem",
               top: "50%",
               transform: "translateY(-50%)",
-              color: "#9ca3af",
+              color: "var(--subtle)",
             }}
           />
           <input
@@ -496,7 +496,7 @@ export default function Blocklist() {
                         padding: "0.25rem",
                         background: "transparent",
                         border: "none",
-                        color: "#dc2626",
+                        color: colors.danger,
                         cursor: "pointer",
                       }}>
                       <Trash2 size={14} />
@@ -510,7 +510,7 @@ export default function Blocklist() {
                     colSpan={2}
                     style={{
                       ...tdStyle,
-                      color: "#64748b",
+                      color: colors.navText,
                       textAlign: "center",
                     }}>
                     {search ? "No matching entries" : "No entries"}
@@ -531,7 +531,7 @@ export default function Blocklist() {
               paddingTop: "0.75rem",
               borderTop: `1px solid ${colors.border}`,
               fontSize: "0.8rem",
-              color: "#64748b",
+              color: colors.navText,
             }}>
             <span>
               {page * perPage + 1}–{Math.min((page + 1) * perPage, total)} of{" "}
@@ -571,8 +571,8 @@ export default function Blocklist() {
                 gap: "0.3rem",
                 padding: "0.6rem 1.2rem",
                 background: "transparent",
-                color: "#dc2626",
-                border: "1px solid #dc2626",
+                color: colors.danger,
+                border: "1px solid var(--danger)",
                 borderRadius: "6px",
                 cursor: "pointer",
                 fontWeight: 600,
@@ -592,8 +592,8 @@ export default function Blocklist() {
               gap: "0.3rem",
               padding: "0.6rem 1.2rem",
               background: "transparent",
-              color: colors.primary,
-              border: `1px solid ${colors.primary}`,
+              color: colors.accent,
+              border: `1px solid ${colors.accent}`,
               borderRadius: "6px",
               cursor: "pointer",
               fontWeight: 600,
@@ -630,7 +630,7 @@ export default function Blocklist() {
 
 const cardStyle: React.CSSProperties = {
   width: "100%",
-  background: "#fff",
+  background: colors.surface,
   borderRadius: "8px",
   border: `1px solid ${colors.border}`,
   padding: "1.5rem",
@@ -653,17 +653,17 @@ const labelStyle: React.CSSProperties = {
   fontSize: "0.75rem",
   fontWeight: 600,
   textTransform: "uppercase",
-  color: "#64748b",
+  color: colors.navText,
   marginBottom: "0.3rem",
 };
 
 const inputStyle: React.CSSProperties = {
   width: "100%",
   padding: "0.6rem 0.8rem",
-  background: "#f9fafb",
-  border: "1px solid #e5e7eb",
+  background: colors.inputBg,
+  border: "1px solid var(--border)",
   borderRadius: "6px",
-  color: "#111",
+  color: colors.text,
   fontSize: "0.9rem",
   fontFamily: "inherit",
   boxSizing: "border-box",
@@ -674,7 +674,7 @@ const thStyle: React.CSSProperties = {
   fontWeight: 600,
   fontSize: "0.75rem",
   textTransform: "uppercase",
-  color: "#64748b",
+  color: colors.navText,
 };
 
 const thInnerStyle: React.CSSProperties = {
@@ -693,9 +693,9 @@ function paginationBtnStyle(disabled: boolean): React.CSSProperties {
     alignItems: "center",
     padding: "0.3rem",
     background: "transparent",
-    border: `1px solid ${disabled ? colors.border : "#d1d5db"}`,
+    border: `1px solid ${disabled ? colors.border : "var(--border-strong)"}`,
     borderRadius: "4px",
-    color: disabled ? "#d1d5db" : "#374151",
+    color: disabled ? "var(--border-strong)" : "var(--secondary)",
     cursor: disabled ? "not-allowed" : "pointer",
   };
 }

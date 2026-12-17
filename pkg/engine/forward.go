@@ -3,14 +3,18 @@ package engine
 import (
 	"crypto/rand"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"log"
+	"net"
+	"slices"
+	"time"
 
 	"github.com/miekg/dns"
 	"github.com/wiredlush/luna-dns/pkg/config"
 )
 
-func (e *Engine) forward(message *dns.Msg) {
+func (e *Engine) forward(message *dns.Msg, observation *QueryObservation) {
 	for _, q := range message.Question {
 		e.blocklistMu.RLock()
 		ip, err := e.blocklistTree.Search(q.Name[:len(q.Name)-1])
@@ -25,6 +29,11 @@ func (e *Engine) forward(message *dns.Msg) {
 		rr, err := dns.NewRR(fmt.Sprintf("%s A %s", q.Name, ip))
 		if err == nil {
 			message.Answer = append(message.Answer, rr)
+			if observation != nil {
+				observation.Source = SourceBlocked
+				observation.Domain = q.Name
+				observation.Type = dns.Type(q.Qtype).String()
+			}
 			return
 		}
 	}
@@ -34,20 +43,39 @@ func (e *Engine) forward(message *dns.Msg) {
 		e.stats.CacheHits.Add(1)
 		log.Printf("Entry found in cache: %v\n", cachedAnswer)
 		message.Answer = cachedAnswer
+		if observation != nil {
+			observation.Source = SourceCache
+		}
 		return
 	}
 	e.stats.CacheMisses.Add(1)
+	if observation != nil {
+		observation.CacheMiss = true
+	}
 
 	e.dnsMu.RLock()
 	forwardChain := e.buildForwardChain()
 	e.dnsMu.RUnlock()
 
 	if len(forwardChain) == 0 {
+		if observation != nil {
+			observation.Outcome = "NO_FORWARDER"
+		}
 		return
 	}
 
+	if observation != nil {
+		observation.Source = SourceForwarded
+	}
+
 	for _, server := range forwardChain {
-		err := e.forwardRequest(server, message)
+		outcome, duration, err := e.forwardRequest(server, message)
+		if observation != nil {
+			observation.Outcome = outcome
+			observation.Attempts = append(observation.Attempts, ForwarderAttempt{
+				Address: server.Addr, Network: server.Network, Outcome: outcome, Duration: duration,
+			})
+		}
 		if err == nil {
 			break
 		}
@@ -64,24 +92,35 @@ func (e *Engine) forward(message *dns.Msg) {
 
 func (e *Engine) buildForwardChain() []config.DNS {
 	if e.forwardIndex >= len(e.dns) {
-		e.forwardIndex = 0
-		return e.dns
+		return slices.Clone(e.dns)
 	}
 
-	return append(e.dns[e.forwardIndex:], e.dns[:e.forwardIndex]...)
+	return append(slices.Clone(e.dns[e.forwardIndex:]), e.dns[:e.forwardIndex]...)
 }
 
-func (e *Engine) forwardRequest(server config.DNS, message *dns.Msg) error {
+func (e *Engine) forwardRequest(server config.DNS, message *dns.Msg) (string, time.Duration, error) {
 	client := &dns.Client{Net: server.Network}
 	request := formatMessage(message)
 
+	started := time.Now()
 	response, _, err := client.Exchange(request, server.Addr)
+	duration := time.Since(started)
 	if err != nil {
-		return err
+		var netErr net.Error
+		if errors.As(err, &netErr) && netErr.Timeout() {
+			return "TIMEOUT", duration, err
+		}
+		return "NETWORK_ERROR", duration, err
 	}
-
-	if response == nil || response.Rcode != dns.RcodeSuccess {
-		return fmt.Errorf("failed to get a valid response")
+	if response == nil {
+		return "INVALID_RESPONSE", duration, fmt.Errorf("empty DNS response")
+	}
+	if response.Rcode != dns.RcodeSuccess {
+		outcome := dns.RcodeToString[response.Rcode]
+		if outcome == "" {
+			outcome = fmt.Sprintf("RCODE_%d", response.Rcode)
+		}
+		return outcome, duration, fmt.Errorf("upstream returned %s", outcome)
 	}
 
 	if len(response.Answer) > 0 {
@@ -90,7 +129,7 @@ func (e *Engine) forwardRequest(server config.DNS, message *dns.Msg) error {
 		go e.cache.Insert(message.Question, response.Answer)
 	}
 
-	return nil
+	return "NOERROR", duration, nil
 }
 
 func formatMessage(original *dns.Msg) *dns.Msg {

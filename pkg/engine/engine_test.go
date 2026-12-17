@@ -275,14 +275,14 @@ func TestEngineForward(t *testing.T) {
 	msg := &dns.Msg{}
 	msg.SetQuestion("www.example.com.", dns.TypeA)
 	engine.cache.Insert([]dns.Question{msg.Question[0]}, []dns.RR{})
-	engine.forward(msg)
+	engine.forward(msg, nil)
 	if len(msg.Answer) != 0 {
 		t.Fail()
 	}
 
 	msg = &dns.Msg{}
 	msg.SetQuestion("www.google.com.", dns.TypeA)
-	engine.forward(msg)
+	engine.forward(msg, nil)
 	if len(msg.Answer) == 0 {
 		t.Fail()
 	}

@@ -17,9 +17,12 @@ type statusResponse struct {
 }
 
 type dnsStatus struct {
-	Running   bool  `json:"running"`
-	UptimeSec int64 `json:"uptime_sec"`
-	CacheSize int   `json:"cache_size"`
+	Running   bool   `json:"running"`
+	UptimeSec int64  `json:"uptime_sec"`
+	CacheSize int    `json:"cache_size"`
+	Address   string `json:"address,omitempty"`
+	Network   string `json:"network,omitempty"`
+	LastError string `json:"last_error,omitempty"`
 }
 
 type systemStatus struct {
@@ -29,19 +32,20 @@ type systemStatus struct {
 }
 
 func (s *Server) handleStatus(c *fiber.Ctx) error {
-	eng := s.getEngine()
+	resp := statusResponse{System: getSystemStatus()}
+	s.mu.RLock()
+	eng := s.engine
 	running := eng != nil && eng.Running()
-	resp := statusResponse{
-		DNS:    dnsStatus{Running: running},
-		System: getSystemStatus(),
-	}
+	resp.DNS = dnsStatus{Running: running, LastError: s.lastDNSError}
 	if eng != nil {
 		resp.Stats = eng.Stats()
 		if running {
 			resp.DNS.UptimeSec = int64(eng.Uptime().Seconds())
 			resp.DNS.CacheSize = eng.CacheSize()
+			resp.DNS.Address, resp.DNS.Network = eng.ListenAddress()
 		}
 	}
+	s.mu.RUnlock()
 	return c.JSON(resp)
 }
 

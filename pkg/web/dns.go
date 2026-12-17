@@ -85,9 +85,11 @@ func (s *Server) startDns(c *fiber.Ctx) error {
 	}
 
 	if err := s.startEngine(); err != nil {
+		s.lastDNSError = err.Error()
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	s.lastDNSError = ""
 	return c.JSON(fiber.Map{"ok": true, "running": true})
 }
 
@@ -101,9 +103,11 @@ func (s *Server) restartDns(c *fiber.Ctx) error {
 	}
 
 	if err := s.startEngine(); err != nil {
+		s.lastDNSError = err.Error()
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	s.lastDNSError = ""
 	return c.JSON(fiber.Map{"ok": true, "running": true})
 }
 
@@ -156,6 +160,7 @@ func (s *Server) startEngine() error {
 		return fmt.Errorf("Failed to create dns engine: %w", err)
 	}
 
+	eng.SetQueryObserver(s.traffic.record)
 	s.engine = eng
 	s.loadBlocklistIntoEngine(eng)
 

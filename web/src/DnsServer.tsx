@@ -334,7 +334,7 @@ export default function DnsServer() {
                   width: 10,
                   height: 10,
                   borderRadius: "50%",
-                  background: running ? "#16a34a" : "#dc2626",
+                  background: running ? colors.success : colors.danger,
                   animation: running
                     ? "pulse-dot 1.5s ease-in-out infinite"
                     : "none",
@@ -351,8 +351,8 @@ export default function DnsServer() {
                   background: running
                     ? "rgba(220,38,38,0.08)"
                     : "rgba(22,163,106,0.08)",
-                  color: running ? "#dc2626" : "#16a34a",
-                  border: `1px solid ${running ? "#dc2626" : "#16a34a"}`,
+                  color: running ? colors.danger : colors.success,
+                  border: `1px solid ${running ? colors.danger : colors.success}`,
                   borderRadius: "9999px",
                   cursor: loading ? "not-allowed" : "pointer",
                   fontWeight: 600,
@@ -390,10 +390,10 @@ export default function DnsServer() {
               padding: "0.6rem 0.8rem",
               marginBottom: "0.75rem",
               background: "rgba(245,158,11,0.08)",
-              border: "1px solid #f59e0b",
+              border: "1px solid var(--warning)",
               borderRadius: "6px",
               fontSize: "0.8rem",
-              color: "#92400e",
+              color: "var(--warning-text)",
             }}>
             <span>Configuration changed. Restart the DNS server to apply.</span>
             <button
@@ -404,7 +404,7 @@ export default function DnsServer() {
                 alignItems: "center",
                 gap: "0.3rem",
                 padding: "0.3rem 0.7rem",
-                background: "#f59e0b",
+                background: "#b45309",
                 color: "#fff",
                 border: "none",
                 borderRadius: "4px",
@@ -487,7 +487,7 @@ export default function DnsServer() {
                 padding: "0.6rem 1.2rem",
                 background:
                   !loading && addr && port ? colors.primary : colors.border,
-                color: !loading && addr && port ? "#fff" : "#9ca3af",
+                color: !loading && addr && port ? "#fff" : "var(--subtle)",
                 border: "none",
                 borderRadius: "6px",
                 cursor: !loading && addr && port ? "pointer" : "not-allowed",
@@ -512,7 +512,7 @@ export default function DnsServer() {
           style={{
             margin: "0 0 0.75rem",
             fontSize: "0.8rem",
-            color: "#64748b",
+            color: colors.navText,
             lineHeight: 1.5,
           }}>
           DNS queries are forwarded using round-robin with failover. If the
@@ -562,7 +562,7 @@ export default function DnsServer() {
                     <Badge mono>{f.port}</Badge>
                   </td>
                   <td style={tdStyle}>
-                    <Badge color={f.network === "tcp" ? "#3b82f6" : "#8b5cf6"}>
+                    <Badge color={f.network === "tcp" ? "var(--blue)" : "var(--purple)"}>
                       {f.network.toUpperCase()}
                     </Badge>
                   </td>
@@ -575,7 +575,7 @@ export default function DnsServer() {
                         padding: "0.25rem",
                         background: "transparent",
                         border: "none",
-                        color: "#dc2626",
+                        color: colors.danger,
                         cursor: "pointer",
                       }}>
                       <Trash2 size={14} />
@@ -589,7 +589,7 @@ export default function DnsServer() {
                     colSpan={4}
                     style={{
                       ...tdStyle,
-                      color: "#64748b",
+                      color: colors.navText,
                       textAlign: "center",
                     }}>
                     No forwarders configured
@@ -635,7 +635,7 @@ export default function DnsServer() {
           style={{
             position: "fixed",
             inset: 0,
-            background: "rgba(0,0,0,0.4)",
+            background: "var(--overlay)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -644,7 +644,7 @@ export default function DnsServer() {
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
-              background: "#fff",
+              background: colors.surface,
               borderRadius: "8px",
               padding: "1.5rem",
               width: "100%",
@@ -682,7 +682,7 @@ export default function DnsServer() {
                   background: "transparent",
                   border: "none",
                   cursor: "pointer",
-                  color: "#64748b",
+                  color: colors.navText,
                 }}>
                 <X size={18} />
               </button>
@@ -741,7 +741,7 @@ export default function DnsServer() {
                   gap: "0.3rem",
                   padding: "0.6rem 1.2rem",
                   background: fwAddr && fwPort ? colors.primary : colors.border,
-                  color: fwAddr && fwPort ? "#fff" : "#9ca3af",
+                  color: fwAddr && fwPort ? "#fff" : "var(--subtle)",
                   border: "none",
                   borderRadius: "6px",
                   cursor: fwAddr && fwPort ? "pointer" : "not-allowed",
@@ -767,7 +767,7 @@ export default function DnsServer() {
           style={{
             margin: "0 0 0.75rem",
             fontSize: "0.8rem",
-            color: "#64748b",
+            color: colors.navText,
             lineHeight: 1.5,
           }}>
           Custom DNS records that take priority over upstream responses.
@@ -819,7 +819,7 @@ export default function DnsServer() {
                         padding: "0.25rem",
                         background: "transparent",
                         border: "none",
-                        color: "#dc2626",
+                        color: colors.danger,
                         cursor: "pointer",
                       }}>
                       <Trash2 size={14} />
@@ -833,7 +833,7 @@ export default function DnsServer() {
                     colSpan={3}
                     style={{
                       ...tdStyle,
-                      color: "#64748b",
+                      color: colors.navText,
                       textAlign: "center",
                     }}>
                     No records configured
@@ -879,7 +879,7 @@ export default function DnsServer() {
           style={{
             position: "fixed",
             inset: 0,
-            background: "rgba(0,0,0,0.4)",
+            background: "var(--overlay)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -888,7 +888,7 @@ export default function DnsServer() {
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
-              background: "#fff",
+              background: colors.surface,
               borderRadius: "8px",
               padding: "1.5rem",
               width: "100%",
@@ -926,7 +926,7 @@ export default function DnsServer() {
                   background: "transparent",
                   border: "none",
                   cursor: "pointer",
-                  color: "#64748b",
+                  color: colors.navText,
                 }}>
                 <X size={18} />
               </button>
@@ -971,7 +971,7 @@ export default function DnsServer() {
                   gap: "0.3rem",
                   padding: "0.6rem 1.2rem",
                   background: recHost && recIP ? colors.primary : colors.border,
-                  color: recHost && recIP ? "#fff" : "#9ca3af",
+                  color: recHost && recIP ? "#fff" : "var(--subtle)",
                   border: "none",
                   borderRadius: "6px",
                   cursor: recHost && recIP ? "pointer" : "not-allowed",
@@ -991,7 +991,7 @@ export default function DnsServer() {
 
 const cardStyle: React.CSSProperties = {
   width: "100%",
-  background: "#fff",
+  background: colors.surface,
   borderRadius: "8px",
   border: `1px solid ${colors.border}`,
   padding: "1.5rem",
@@ -1014,17 +1014,17 @@ const labelStyle: React.CSSProperties = {
   fontSize: "0.75rem",
   fontWeight: 600,
   textTransform: "uppercase",
-  color: "#64748b",
+  color: colors.navText,
   marginBottom: "0.3rem",
 };
 
 const inputStyle: React.CSSProperties = {
   width: "100%",
   padding: "0.6rem 0.8rem",
-  background: "#f9fafb",
-  border: "1px solid #e5e7eb",
+  background: colors.inputBg,
+  border: "1px solid var(--border)",
   borderRadius: "6px",
-  color: "#111",
+  color: colors.text,
   fontSize: "0.9rem",
   fontFamily: "inherit",
   boxSizing: "border-box",
@@ -1035,7 +1035,7 @@ const thStyle: React.CSSProperties = {
   fontWeight: 600,
   fontSize: "0.75rem",
   textTransform: "uppercase",
-  color: "#64748b",
+  color: colors.navText,
 };
 
 const thInnerStyle: React.CSSProperties = {
@@ -1048,7 +1048,7 @@ const cellIconStyle: React.CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
   gap: "0.4rem",
-  color: "#64748b",
+  color: colors.navText,
 };
 
 const tdStyle: React.CSSProperties = {

@@ -17,49 +17,53 @@
 
 ## Deployment
 
-### Standalone Executable
+### Web dashboard
 
-<p align="justify">
-In order to run luna-dns as a standalone executable, you can build it from source code or download a pre-built binary from the latest release.
-</p>
-
-**Build from source:**
+Build with Go and Node.js, or download the `luna-dns` archive for your platform.
 
 ```bash
-git clone https://github.com/wiredlush/luna-dns.git
-cd luna-dns
 make
+./build/luna-dns
 ```
 
-**Run executable:**
+Open https://localhost:8080. The first run prints the generated password for the
+`admin` user. Start the DNS resolver and configure auto-start from the dashboard.
+Without a custom TLS certificate, the dashboard uses a self-signed certificate.
+
+SQLite stores the web configuration in `luna-dns/luna-dns.db` under your OS user
+configuration directory. An existing database next to the executable is still
+used for compatibility. Move it out of `build/` before running `make clean`, and
+use `-db /path/to/luna-dns.db` to select its new location.
+
+### Headless resolver
+
+Use this variant to keep an existing YAML deployment or run without the
+dashboard. It only needs Go to build.
 
 ```bash
-./luna-dns <path-to-config-file>
+make cli
+./build/luna-dns-cli config.yml
 ```
 
 ### Docker
 
-<p align="justify">
-You can deploy an instance of luna-dns by using Docker:
-</p>
+Use the `web` tag for the dashboard with a persistent database volume.
 
 ```bash
 docker run -d --name=luna-dns \
-  -p 5355:5355/udp \
-  -v /path/to/config.yml:/etc/luna-dns/config.yml \
+  -p 127.0.0.1:8080:8080 \
+  -p 5355:53/udp \
+  -v luna-dns-data:/var/lib/luna-dns \
   --restart unless-stopped \
-  wiredlush/luna-dns:latest
+  wiredlush/luna-dns:web
 ```
 
-<p align="justify">
-The luna-dns image will always look for a configuration file in /etc/luna-dns/config.yml
-</p>
+For YAML deployments, use `wiredlush/luna-dns:cli` and mount your config at
+`/etc/luna-dns/config.yml`. The `latest` tag still runs the CLI for compatibility.
 
-## Configuration
+## CLI configuration
 
-<p align="justify">
-Luna DNS is configured via a YAML configuration file. A sample configuration is provided in the root of this repository (config.yml).
-</p>
+A sample configuration is provided in the root of this repository (`config.yml`).
 
 ```yml
 addr: "0.0.0.0:5355" # the address luna-dns will bind to

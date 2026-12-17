@@ -27,6 +27,7 @@ type Engine struct {
 	forwardIndex  int
 	server        *dns.Server
 	stats         Stats
+	observeQuery  func(QueryObservation)
 	startedAt     time.Time
 }
 

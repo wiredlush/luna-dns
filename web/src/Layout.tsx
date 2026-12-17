@@ -6,6 +6,8 @@ import {
   ShieldCheck,
   Users,
   LogOut,
+  Moon,
+  Sun,
 } from "lucide-react";
 import { colors } from "./theme";
 
@@ -17,7 +19,14 @@ const navItems = [
   { to: "/users", label: "Users", icon: Users },
 ];
 
-export default function Layout({ onLogout }: { onLogout: () => void }) {
+interface LayoutProps {
+  onLogout: () => void;
+  darkMode: boolean;
+  savingTheme: boolean;
+  onToggleTheme: () => void;
+}
+
+export default function Layout({ onLogout, darkMode, savingTheme, onToggleTheme }: LayoutProps) {
   async function handleLogout() {
     await fetch("/api/logout", { method: "POST", credentials: "same-origin" });
     onLogout();
@@ -38,8 +47,6 @@ export default function Layout({ onLogout }: { onLogout: () => void }) {
           style={{
             display: "flex",
             alignItems: "center",
-            maxWidth: "1200px",
-            margin: "0 auto",
             padding: "0 1.5rem",
             width: "100%",
             height: "100%",
@@ -73,7 +80,7 @@ export default function Layout({ onLogout }: { onLogout: () => void }) {
                   textDecoration: "none",
                   fontSize: "0.85rem",
                   fontWeight: 500,
-                  color: isActive ? colors.primary : colors.navText,
+                  color: isActive ? colors.accent : colors.navText,
                   background: isActive ? "rgba(239,65,54,0.08)" : "transparent",
                 })}>
                 <item.icon size={16} />
@@ -83,19 +90,21 @@ export default function Layout({ onLogout }: { onLogout: () => void }) {
           </nav>
 
           <button
+            type="button"
+            className="nav-action"
+            aria-label="Dark mode"
+            aria-pressed={darkMode}
+            title={darkMode ? "Switch to light mode" : "Switch to dark mode"}
+            disabled={savingTheme}
+            onClick={onToggleTheme}>
+            {darkMode ? <Sun size={16} /> : <Moon size={16} />}
+          </button>
+          <button
+            type="button"
+            className="nav-action"
             onClick={handleLogout}
-            title="Logout"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              padding: "0.5rem",
-              background: "transparent",
-              border: `1px solid ${colors.border}`,
-              borderRadius: "6px",
-              color: colors.navText,
-              cursor: "pointer",
-            }}>
+            disabled={savingTheme}
+            title="Logout">
             <LogOut size={16} />
           </button>
         </div>
@@ -103,7 +112,7 @@ export default function Layout({ onLogout }: { onLogout: () => void }) {
 
       <main style={{ flex: 1, overflow: "auto", background: colors.bg }}>
         <div
-          style={{ maxWidth: "1200px", margin: "0 auto", padding: "0 1.5rem" }}>
+          style={{ padding: "0 1.5rem" }}>
           <Outlet />
         </div>
       </main>

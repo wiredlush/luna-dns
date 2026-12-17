@@ -107,7 +107,7 @@ export default function Users() {
           style={{
             position: "fixed",
             inset: 0,
-            background: "rgba(0,0,0,0.4)",
+            background: "var(--overlay)",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -116,7 +116,7 @@ export default function Users() {
           <div
             onClick={(e) => e.stopPropagation()}
             style={{
-              background: "#fff",
+              background: colors.surface,
               borderRadius: "8px",
               padding: "1.5rem",
               width: "100%",
@@ -201,7 +201,7 @@ export default function Users() {
                 }}
               />
               {error && (
-                <span style={{ color: "#dc2626", fontSize: "0.85rem" }}>
+                <span style={{ color: colors.danger, fontSize: "0.85rem" }}>
                   {error}
                 </span>
               )}
@@ -301,7 +301,7 @@ export default function Users() {
                         padding: "0.25rem",
                         background: "transparent",
                         border: "none",
-                        color: "#dc2626",
+                        color: colors.danger,
                         cursor: "pointer",
                       }}>
                       <Trash2 size={14} />
@@ -315,7 +315,7 @@ export default function Users() {
                     colSpan={3}
                     style={{
                       ...tdStyle,
-                      color: "#64748b",
+                      color: colors.navText,
                       textAlign: "center",
                     }}>
                     No users
@@ -362,7 +362,7 @@ export default function Users() {
 
 const cardStyle: React.CSSProperties = {
   width: "100%",
-  background: "#fff",
+  background: colors.surface,
   borderRadius: "8px",
   border: `1px solid ${colors.border}`,
   padding: "1.5rem",
@@ -382,10 +382,10 @@ const cardTitleStyle: React.CSSProperties = {
 
 const inputStyle: React.CSSProperties = {
   padding: "0.6rem 0.8rem",
-  background: "#f9fafb",
-  border: `1px solid #e5e7eb`,
+  background: colors.inputBg,
+  border: `1px solid var(--border)`,
   borderRadius: "8px",
-  color: "#111",
+  color: colors.text,
   fontSize: "0.9rem",
   fontFamily: "inherit",
 };
@@ -395,7 +395,7 @@ const thStyle: React.CSSProperties = {
   fontWeight: 600,
   fontSize: "0.75rem",
   textTransform: "uppercase",
-  color: "#64748b",
+  color: colors.navText,
 };
 
 const thInnerStyle: React.CSSProperties = {
@@ -408,7 +408,7 @@ const cellIconStyle: React.CSSProperties = {
   display: "inline-flex",
   alignItems: "center",
   gap: "0.4rem",
-  color: "#64748b",
+  color: colors.navText,
 };
 
 const tdStyle: React.CSSProperties = {

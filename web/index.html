@@ -5,6 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" type="image/svg+xml" href="/logo.svg" />
     <title>Luna DNS</title>
+    <script>
+      try {
+        if (localStorage.getItem("luna-theme") === "dark") {
+          document.documentElement.dataset.theme = "dark";
+        }
+      } catch {
+        // The user preference is loaded from SQLite after authentication.
+      }
+    </script>
+    <link rel="stylesheet" href="/src/theme.css" />
     <style>
       html,
       body,
@@ -16,20 +26,22 @@
           -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
           "Helvetica Neue", Arial, sans-serif;
         font-size: 16px;
-        background: #fff;
+        background: var(--page);
+        color: var(--text);
       }
       input,
       button {
         font-family: inherit;
+        color: inherit;
       }
       input:focus {
         outline: none;
-        border-color: rgb(239, 65, 54) !important;
-        background: #fff !important;
+        border-color: var(--accent) !important;
+        background: var(--surface) !important;
       }
       a:focus-visible,
       button:focus-visible {
-        outline: 2px solid rgb(239, 65, 54);
+        outline: 2px solid var(--accent);
         outline-offset: 2px;
         border-radius: 4px;
       }
