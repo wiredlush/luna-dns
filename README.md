@@ -8,8 +8,6 @@
   <b>luna-dns</b>
   <br /> <br />
  <img src="https://img.shields.io/github/v/release/wiredlush/luna-dns" alt="Release" />
-  <a href="https://github.com/wiredlush/luna-dns/actions/workflows/build.yml"><img src="https://github.com/wiredlush/luna-dns/actions/workflows/build.yml/badge.svg" alt="Build"></a>
-  <a href="https://github.com/wiredlush/luna-dns/actions/workflows/test.yml"><img src="https://github.com/wiredlush/luna-dns/actions/workflows/test.yml/badge.svg" alt="Test"></a>
 </p>
 <h4 align="center">DNS forwarder with caching, custom records and blocklists</h4>
 
