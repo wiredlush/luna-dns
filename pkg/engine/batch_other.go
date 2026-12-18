@@ -2,6 +2,12 @@
 
 package engine
 
-import "net"
+import (
+	"net"
+
+	"github.com/wiredlush/luna-dns/pkg/dns"
+)
+
+func wrapReader(c *directUDP) dns.Reader { return c.reader }
 
 func wrapUDP(c *directUDP) net.PacketConn { return c }

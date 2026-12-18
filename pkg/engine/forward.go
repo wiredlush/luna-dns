@@ -48,6 +48,9 @@ func (e *Engine) forward(req, reply *dns.Msg, obs *QueryObservation) {
 
 	e.flightsMu.Lock()
 	if f := e.flights[key]; f != nil {
+		if f.done == nil {
+			f.done = make(chan struct{})
+		}
 		e.flightsMu.Unlock()
 		<-f.done
 		if obs != nil {
@@ -56,7 +59,7 @@ func (e *Engine) forward(req, reply *dns.Msg, obs *QueryObservation) {
 		finish(req, reply, obs, f.response, f.outcome)
 		return
 	}
-	f := &flight{done: make(chan struct{})}
+	f := new(flight)
 	e.flights[key] = f
 	e.flightsMu.Unlock()
 	defer e.completeFlight(key, f)
@@ -96,8 +99,9 @@ func copyReply(req, reply, answer *dns.Msg) {
 
 func (e *Engine) resolve(req *dns.Msg, obs *QueryObservation) (*dns.Msg, string) {
 	e.dnsMu.Lock()
-	chain := e.buildForwardChain()
-	if len(chain) > 0 {
+	var local [4]config.DNS
+	chain := e.forwardChain(local[:0])
+	if len(chain) > 1 {
 		e.forwardIndex = (e.forwardIndex + 1) % len(chain)
 	}
 	generation := e.pool.prioritize(chain)
@@ -160,11 +164,14 @@ func classify(response *dns.Msg, err error) string {
 	return fmt.Sprintf("RCODE_%d", response.Rcode)
 }
 
-func (e *Engine) buildForwardChain() []config.DNS {
-	if e.forwardIndex >= len(e.dns) {
-		return slices.Clone(e.dns)
+func (e *Engine) forwardChain(dst []config.DNS) []config.DNS {
+	start := e.forwardIndex
+	if start >= len(e.dns) {
+		start = 0
 	}
-	return slices.Concat(e.dns[e.forwardIndex:], e.dns[:e.forwardIndex])
+	dst = slices.Grow(dst, len(e.dns))
+	dst = append(dst, e.dns[start:]...)
+	return append(dst, e.dns[:start]...)
 }
 
 func formatMessage(original *dns.Msg) *dns.Msg {

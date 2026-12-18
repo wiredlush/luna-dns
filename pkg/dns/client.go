@@ -101,13 +101,17 @@ func (c *Client) exchange(ctx context.Context, q *Msg, conn *Conn, started time.
 
 var datagrams = sync.Pool{New: func() any { return new(Conn) }}
 
-func ExchangeUDP(conn *net.UDPConn, q *Msg, deadline time.Time) (*Msg, error) {
-	if err := conn.SetDeadline(deadline); err != nil {
+func (c *Conn) ExchangeUntil(q *Msg, deadline time.Time) (*Msg, error) {
+	if err := c.SetDeadline(deadline); err != nil {
 		return nil, err
 	}
+	return c.roundTrip(q)
+}
+
+func ExchangeUDP(conn *net.UDPConn, q *Msg, deadline time.Time) (*Msg, error) {
 	c := datagrams.Get().(*Conn)
 	c.Conn = conn
-	reply, err := c.roundTrip(q)
+	reply, err := c.ExchangeUntil(q, deadline)
 	c.Conn = nil
 	if cap(c.scratch) <= 4097 {
 		datagrams.Put(c)

@@ -204,7 +204,7 @@ func TestEngineBuildForwardChain(t *testing.T) {
 		{Addr: "3.3.3.3:53", Network: "udp"},
 		{Addr: "1.1.1.1:53", Network: "udp"},
 	}
-	actualChain := engine.buildForwardChain()
+	actualChain := engine.forwardChain(nil)
 	if !reflect.DeepEqual(actualChain, expectedChain) {
 		t.Errorf("Test case 1 failed. Expected %v, but got %v",
 			expectedChain, actualChain)
@@ -212,7 +212,7 @@ func TestEngineBuildForwardChain(t *testing.T) {
 
 	engine.forwardIndex = len(dns)
 	expectedChain = dns
-	actualChain = engine.buildForwardChain()
+	actualChain = engine.forwardChain(nil)
 	if !reflect.DeepEqual(actualChain, expectedChain) {
 		t.Errorf("Test case 2 failed. Expected %v, but got %v",
 			expectedChain, actualChain)
@@ -220,7 +220,7 @@ func TestEngineBuildForwardChain(t *testing.T) {
 
 	engine.forwardIndex = len(dns) + 1
 	expectedChain = dns
-	actualChain = engine.buildForwardChain()
+	actualChain = engine.forwardChain(nil)
 	if !reflect.DeepEqual(actualChain, expectedChain) {
 		t.Errorf("Test case 3 failed. Expected %v, but got %v",
 			expectedChain, actualChain)

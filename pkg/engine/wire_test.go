@@ -74,6 +74,49 @@ func TestWireReplies(t *testing.T) {
 	}
 }
 
+func TestWireRuleUpdates(t *testing.T) {
+	e := wireFixture(t)
+	q := new(dns.Msg).SetQuestion("mixed.example.", dns.TypeA)
+	check := func(ip string) {
+		t.Helper()
+		q.Id++
+		q.CheckingDisabled = !q.CheckingDisabled
+		q.RecursionDesired = !q.RecursionDesired
+		buf, err := q.PackBuffer(make([]byte, 4096))
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, _, _, _ := e.fastUDP(buf)
+		if ip == "" {
+			if n != 0 {
+				t.Fatal("stale rule")
+			}
+			return
+		}
+		m := new(dns.Msg)
+		if n == 0 || m.Unpack(buf[:n]) != nil || m.Id != q.Id || m.RecursionDesired != q.RecursionDesired || m.CheckingDisabled != q.CheckingDisabled || len(m.Answer) != 1 || m.Answer[0].(*dns.A).A.String() != ip {
+			t.Fatalf("want %s, got %v", ip, m)
+		}
+	}
+	e.AddBlocklistEntry("mixed.example")
+	check("0.0.0.0")
+	check("0.0.0.0")
+	e.AddHostEntry("mixed.example", "192.0.2.4")
+	check("192.0.2.4")
+	e.RemoveHostEntry("mixed.example")
+	check("0.0.0.0")
+	e.RemoveBlocklistEntry("mixed.example")
+	check("")
+	e.SetBlocklist([]string{"mixed.example"})
+	check("0.0.0.0")
+	e.SetHosts([]config.Host{{Host: "mixed.example", IP: "192.0.2.5"}})
+	check("192.0.2.5")
+	e.SetHosts(nil)
+	check("0.0.0.0")
+	e.NewBlocklistBuilder().Apply()
+	check("")
+}
+
 func TestWireFallback(t *testing.T) {
 	e := wireFixture(t)
 	q := new(dns.Msg).SetQuestion("local.example.", dns.TypeA)

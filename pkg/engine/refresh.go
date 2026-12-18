@@ -47,7 +47,7 @@ func (e *Engine) prefetch(key cache.Key, req *dns.Msg) {
 		e.life.Unlock()
 		return
 	}
-	f := &flight{done: make(chan struct{})}
+	f := new(flight)
 	e.flights[key] = f
 	e.flightsMu.Unlock()
 	q := req.Copy()
@@ -62,6 +62,8 @@ func (e *Engine) prefetch(key cache.Key, req *dns.Msg) {
 func (e *Engine) completeFlight(key cache.Key, f *flight) {
 	e.flightsMu.Lock()
 	delete(e.flights, key)
-	close(f.done)
+	if f.done != nil {
+		close(f.done)
+	}
 	e.flightsMu.Unlock()
 }

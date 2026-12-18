@@ -208,6 +208,9 @@ func copyReply(msg *dns.Msg, age uint32, dst *dns.Msg) *dns.Msg {
 		dst.MsgHdr, dst.Question = header, question
 		result = dst
 	}
+	if age == 0 {
+		return result
+	}
 	for _, section := range [][]dns.RR{result.Answer, result.Ns, result.Extra} {
 		for _, rr := range section {
 			if rr.Header().Rrtype != dns.TypeOPT {
@@ -334,7 +337,7 @@ func (c *Cache) prepare(k Key, msg *dns.Msg) *cacheEntry {
 			return nil
 		}
 	}
-	copyMsg := msg.Copy()
+	copyMsg := copyReply(msg, 0, nil)
 	for _, section := range [][]dns.RR{copyMsg.Answer, copyMsg.Ns, copyMsg.Extra} {
 		for _, rr := range section {
 			if opt, ok := rr.(*dns.OPT); ok {

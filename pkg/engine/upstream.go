@@ -18,9 +18,17 @@ type upstreamPool struct {
 	peers      map[config.DNS]*peer
 }
 
+const maxIdleTCP = 16
+const tcpIdleTimeout = 10 * time.Second
+
+type idleTCP struct {
+	conn    *dns.Conn
+	expires time.Time
+}
+
 type peer struct {
 	reserve *udpReserve
-	idle    *dns.Conn
+	idle    []idleTCP
 	timer   *time.Timer
 	latency time.Duration
 	last    time.Time
@@ -35,9 +43,11 @@ func (p *upstreamPool) reset() {
 		if v.reserve != nil {
 			v.reserve.close()
 		}
-		if v.idle != nil {
+		if v.timer != nil {
 			v.timer.Stop()
-			v.idle.Close()
+		}
+		for _, item := range v.idle {
+			item.conn.Close()
 		}
 	}
 	p.peers = nil
@@ -49,12 +59,15 @@ func (p *upstreamPool) prioritize(chain []config.DNS) uint64 {
 	if p.peers == nil {
 		p.peers = make(map[config.DNS]*peer)
 	}
-	now := time.Now()
 	for _, s := range chain {
 		if p.peers[s] == nil {
 			p.peers[s] = new(peer)
 		}
 	}
+	if len(chain) < 2 {
+		return p.generation
+	}
+	now := time.Now()
 	score := func(s config.DNS) time.Duration {
 		v := p.peers[s]
 		if now.Sub(v.last) > 30*time.Second {
@@ -63,7 +76,7 @@ func (p *upstreamPool) prioritize(chain []config.DNS) uint64 {
 		if v.failed {
 			return time.Minute
 		}
-		return v.latency.Round(5 * time.Millisecond)
+		return v.latency.Round(time.Millisecond)
 	}
 	slices.SortStableFunc(chain, func(a, b config.DNS) int { return cmp.Compare(score(a), score(b)) })
 	return p.generation
@@ -91,36 +104,30 @@ func (p *upstreamPool) exchangeUntil(s config.DNS, q *dns.Msg, gen uint64, deadl
 			return p.datagram(s, addr, q, gen, deadline)
 		}
 	}
-	ctx, cancel := context.WithDeadline(context.Background(), deadline)
-	defer cancel()
-	return p.exchange(ctx, s, q, gen)
-}
-
-func (p *upstreamPool) exchange(ctx context.Context, s config.DNS, q *dns.Msg, gen uint64) (*dns.Msg, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	deadline, ok := ctx.Deadline()
-	if !ok {
-		deadline = time.Now().Add(2 * time.Second)
-	}
-	client := &dns.Client{Net: s.Network, Timeout: time.Until(deadline)}
 	if s.Network != "tcp" {
+		ctx, cancel := context.WithDeadline(context.Background(), deadline)
+		defer cancel()
+		client := dns.Client{Net: s.Network, Timeout: time.Until(deadline)}
 		response, _, err := client.ExchangeContext(ctx, q, s.Addr)
 		return response, err
 	}
+	return p.exchangeTCP(s, q, gen, deadline)
+}
+
+func (p *upstreamPool) exchangeTCP(s config.DNS, q *dns.Msg, gen uint64, deadline time.Time) (*dns.Msg, error) {
 	p.mu.Lock()
 	var conn *dns.Conn
-	if v := p.peers[s]; v != nil && gen == p.generation && v.idle != nil {
-		conn = v.idle
-		v.timer.Stop()
-		v.idle = nil
+	if v := p.peers[s]; v != nil && gen == p.generation && len(v.idle) != 0 {
+		last := len(v.idle) - 1
+		conn = v.idle[last].conn
+		v.idle[last] = idleTCP{}
+		v.idle = v.idle[:last]
 	}
 	p.mu.Unlock()
 	reused := conn != nil
 	for {
-		client.Timeout = time.Until(deadline)
-		if ctx.Err() != nil || client.Timeout <= 0 {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
 			if conn != nil {
 				conn.Close()
 			}
@@ -128,12 +135,13 @@ func (p *upstreamPool) exchange(ctx context.Context, s config.DNS, q *dns.Msg, g
 		}
 		if conn == nil {
 			var err error
-			conn, err = client.DialContext(ctx, s.Addr)
+			client := dns.Client{Net: "tcp", Timeout: remaining}
+			conn, err = client.Dial(s.Addr)
 			if err != nil {
 				return nil, err
 			}
 		}
-		response, _, err := client.ExchangeWithConnContext(ctx, q, conn)
+		response, err := conn.ExchangeUntil(q, deadline)
 		if err == nil {
 			p.release(s, conn, gen)
 			return response, nil
@@ -149,19 +157,35 @@ func (p *upstreamPool) exchange(ctx context.Context, s config.DNS, q *dns.Msg, g
 
 func (p *upstreamPool) release(s config.DNS, conn *dns.Conn, gen uint64) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	v := p.peers[s]
-	if gen != p.generation || v == nil || v.idle != nil {
+	if gen != p.generation || v == nil || len(v.idle) >= maxIdleTCP {
+		p.mu.Unlock()
 		conn.Close()
 		return
 	}
-	v.idle = conn
-	v.timer = time.AfterFunc(10*time.Second, func() {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		if v.idle == conn {
-			conn.Close()
-			v.idle = nil
-		}
-	})
+	v.idle = append(v.idle, idleTCP{conn, time.Now().Add(tcpIdleTimeout)})
+	if v.timer == nil {
+		v.timer = time.AfterFunc(tcpIdleTimeout, func() { p.expire(v, gen) })
+	}
+	p.mu.Unlock()
+}
+
+func (p *upstreamPool) expire(v *peer, gen uint64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if gen != p.generation {
+		return
+	}
+	now := time.Now()
+	n := 0
+	for n < len(v.idle) && !now.Before(v.idle[n].expires) {
+		v.idle[n].conn.Close()
+		n++
+	}
+	v.idle = slices.Delete(v.idle, 0, n)
+	if len(v.idle) == 0 {
+		v.timer = nil
+	} else {
+		v.timer.Reset(time.Until(v.idle[0].expires))
+	}
 }

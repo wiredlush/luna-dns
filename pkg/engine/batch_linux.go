@@ -3,12 +3,16 @@
 package engine
 
 import (
+	"bytes"
 	"net"
 	"net/netip"
+	"slices"
+	"strconv"
 	"syscall"
 	"time"
 	"unsafe"
 
+	"github.com/wiredlush/luna-dns/pkg/dns"
 	"golang.org/x/sys/unix"
 )
 
@@ -21,16 +25,20 @@ const batchSize = 64
 
 type batchUDP struct {
 	*directUDP
-	raw                syscall.RawConn
-	packets            [batchSize][udpBufferSize]byte
-	addresses          [batchSize]unix.RawSockaddrInet4
-	iov                [batchSize]unix.Iovec
-	incoming, outgoing [batchSize]multiHeader
-	pending            [batchSize]int
-	events             [batchSize]batchEvent
-	next, end          int
-	received           int
-	readErr            error
+	raw                  syscall.RawConn
+	packets              [batchSize][udpBufferSize]byte
+	addresses            [batchSize]unix.RawSockaddrInet6
+	aux                  [batchSize][128]byte
+	wildcard             bool
+	lastAux, lastControl []byte
+	lastV4               bool
+	iov                  [batchSize]unix.Iovec
+	incoming, outgoing   [batchSize]multiHeader
+	pending              [batchSize]int
+	events               [batchSize]batchEvent
+	next, end            int
+	received             int
+	readErr              error
 }
 
 type batchEvent struct {
@@ -41,20 +49,42 @@ type batchEvent struct {
 }
 
 func wrapUDP(c *directUDP) net.PacketConn {
-	if !c.LocalAddr().(*net.UDPAddr).AddrPort().Addr().Is4() {
-		return c
+	if b := newBatch(c, false); b != nil {
+		return b
 	}
+	return c
+}
+
+func wrapReader(c *directUDP) dns.Reader {
+	if b := newBatch(c, true); b != nil {
+		return b
+	}
+	return c.reader
+}
+
+func newBatch(c *directUDP, wildcard bool) *batchUDP {
 	raw, err := c.SyscallConn()
 	if err != nil {
-		return c
+		return nil
 	}
-	b := &batchUDP{directUDP: c, raw: raw}
+	b := &batchUDP{directUDP: c, raw: raw, wildcard: wildcard}
 	for i := range b.packets {
 		b.iov[i].Base = &b.packets[i][0]
-		b.iov[i].Len = uint64(len(b.packets[i]))
-		b.incoming[i].hdr = unix.Msghdr{Name: (*byte)(unsafe.Pointer(&b.addresses[i])), Namelen: unix.SizeofSockaddrInet4, Iov: &b.iov[i], Iovlen: 1}
+		b.incoming[i].hdr = unix.Msghdr{Name: (*byte)(unsafe.Pointer(&b.addresses[i])), Iov: &b.iov[i], Iovlen: 1}
+		if wildcard {
+			b.incoming[i].hdr.Control = &b.aux[i][0]
+		}
+		b.reset(i)
 	}
 	return b
+}
+
+func (b *batchUDP) reset(i int) {
+	b.iov[i].Len = uint64(len(b.packets[i]))
+	b.incoming[i].hdr.Namelen = unix.SizeofSockaddrInet6
+	if b.wildcard {
+		b.incoming[i].hdr.Controllen = uint64(len(b.aux[i]))
+	}
 }
 
 func (b *batchUDP) receive(fd uintptr) bool {
@@ -75,26 +105,75 @@ func (b *batchUDP) receive(fd uintptr) bool {
 	}
 }
 
+func (b *batchUDP) ip(i int) netip.Addr {
+	a := &b.addresses[i]
+	if a.Family == unix.AF_INET {
+		return netip.AddrFrom4((*unix.RawSockaddrInet4)(unsafe.Pointer(a)).Addr)
+	}
+	return netip.AddrFrom16(a.Addr).Unmap()
+}
+
+func (b *batchUDP) remote(i int) *net.UDPAddr {
+	a := &b.addresses[i]
+	addr := netip.AddrPortFrom(b.ip(i), a.Port>>8|a.Port<<8)
+	result := net.UDPAddrFromAddrPort(addr)
+	if a.Family == unix.AF_INET6 && a.Scope_id != 0 {
+		result.Zone = strconv.FormatUint(uint64(a.Scope_id), 10)
+	}
+	return result
+}
+
+func (b *batchUDP) control(i int) []byte {
+	oob := b.aux[i][:b.incoming[i].hdr.Controllen]
+	is4 := b.ip(i).Is4()
+	if is4 != b.lastV4 || !bytes.Equal(b.lastAux, oob) {
+		b.lastAux = append(b.lastAux[:0], oob...)
+		b.lastControl = dns.UDPReplyControl(is4, oob)
+		b.lastV4 = is4
+	}
+	return b.lastControl
+}
+
 func (b *batchUDP) ReadFrom(buf []byte) (int, net.Addr, error) {
+	i, err := b.nextPacket()
+	if err == unix.ENOSYS {
+		return b.directUDP.ReadFrom(buf)
+	}
+	if err != nil {
+		return 0, nil, err
+	}
+	return copy(buf, b.packets[i][:b.incoming[i].length]), b.remote(i), nil
+}
+
+func (b *batchUDP) ReadUDP(conn *net.UDPConn, timeout time.Duration) ([]byte, *dns.SessionUDP, error) {
+	i, err := b.nextPacket()
+	if err == unix.ENOSYS {
+		return b.reader.ReadUDP(conn, timeout)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	msg := &b.incoming[i]
+	return slices.Clone(b.packets[i][:msg.length]), dns.NewSessionUDP(b.remote(i), b.control(i)), nil
+}
+
+func (b *batchUDP) nextPacket() (int, error) {
 	for b.next == b.end {
 		for i := 0; i < b.received; i++ {
-			b.iov[i].Len = uint64(len(b.packets[i]))
+			b.reset(i)
 		}
 		if err := b.raw.Read(b.receive); err != nil {
-			return 0, nil, err
+			return 0, err
 		}
 		if b.readErr != nil {
-			if b.readErr == unix.ENOSYS {
-				return b.directUDP.ReadFrom(buf)
-			}
-			return 0, nil, b.readErr
+			return 0, b.readErr
 		}
 		now := time.Now()
 		b.next, b.end = 0, 0
 		hits := 0
 		for i := 0; i < b.received; i++ {
 			msg := &b.incoming[i]
-			if msg.hdr.Flags&unix.MSG_TRUNC != 0 {
+			if msg.hdr.Flags&(unix.MSG_TRUNC|unix.MSG_CTRUNC) != 0 {
 				continue
 			}
 			size, name, typ, source := b.reader.engine.fastUDP(b.packets[i][:msg.length])
@@ -104,7 +183,13 @@ func (b *batchUDP) ReadFrom(buf []byte) (int, net.Addr, error) {
 				continue
 			}
 			b.iov[i].Len = uint64(size)
-			b.outgoing[hits].hdr = msg.hdr
+			out := &b.outgoing[hits].hdr
+			*out = msg.hdr
+			if b.wildcard {
+				control := b.control(i)
+				out.Control = unsafe.SliceData(control)
+				out.Controllen = uint64(len(control))
+			}
 			b.events[hits] = batchEvent{i, name, typ, source}
 			hits++
 		}
@@ -114,9 +199,7 @@ func (b *batchUDP) ReadFrom(buf []byte) (int, net.Addr, error) {
 	}
 	i := b.pending[b.next]
 	b.next++
-	a := &b.addresses[i]
-	port := int(a.Port>>8 | a.Port<<8)
-	return copy(buf, b.packets[i][:b.incoming[i].length]), &net.UDPAddr{IP: net.IPv4(a.Addr[0], a.Addr[1], a.Addr[2], a.Addr[3]), Port: port}, nil
+	return i, nil
 }
 
 func (b *batchUDP) send(count int, now time.Time) {
@@ -142,14 +225,14 @@ func (b *batchUDP) send(count int, now time.Time) {
 	}
 	for i := 0; i < count; i++ {
 		ev := b.events[i]
-		a := &b.addresses[ev.index]
-		ip := netip.AddrFrom4(a.Addr)
+		ip := b.ip(ev.index)
 		var failure error
 		if i >= sent {
 			failure = sendErr
-			if sendErr == unix.ENOSYS || sendErr == unix.EAGAIN {
-				addr := netip.AddrPortFrom(ip, a.Port>>8|a.Port<<8)
-				_, failure = b.WriteToUDPAddrPort(b.packets[ev.index][:b.iov[ev.index].Len], addr)
+			if err == nil {
+				j := ev.index
+				s := dns.NewSessionUDP(b.remote(j), b.control(j))
+				_, failure = dns.WriteToSessionUDP(b.UDPConn, b.packets[j][:b.iov[j].Len], s)
 			}
 		}
 		b.reader.record(ip, ev.name, ev.typ, ev.source, now, failure)

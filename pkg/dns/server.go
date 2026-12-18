@@ -189,15 +189,14 @@ func (s *Server) serveTCP(r *serverState) error {
 	}
 }
 
-type datagramReader struct{ size int }
+type datagramReader struct{ buf []byte }
 
-func (r datagramReader) ReadUDP(c *net.UDPConn, _ time.Duration) ([]byte, *SessionUDP, error) {
-	buf := make([]byte, r.size)
-	n, session, err := ReadFromSessionUDP(c, buf)
+func (r *datagramReader) ReadUDP(c *net.UDPConn, _ time.Duration) ([]byte, *SessionUDP, error) {
+	n, session, err := ReadFromSessionUDP(c, r.buf)
 	if err != nil {
 		return nil, nil, err
 	}
-	return buf[:n], session, nil
+	return r.buf[:n], session, nil
 }
 
 func (s *Server) serveUDP(r *serverState) error {
@@ -207,7 +206,8 @@ func (s *Server) serveUDP(r *serverState) error {
 	}
 	size = min(65535, max(512, size))
 	c, _ := s.PacketConn.(*net.UDPConn)
-	var reader Reader = datagramReader{size + 1}
+	base := new(datagramReader)
+	var reader Reader = base
 	if s.DecorateReader != nil {
 		reader = s.DecorateReader(reader)
 	}
@@ -218,14 +218,14 @@ func (s *Server) serveUDP(r *serverState) error {
 		var remote net.Addr
 		var session *SessionUDP
 		var err error
-		var storage *[]byte
+		storage := pool.Get().(*[]byte)
 		if c != nil {
+			base.buf = *storage
 			packet, session, err = reader.ReadUDP(c, 0)
 			if err == nil {
 				remote = session.RemoteAddr()
 			}
 		} else {
-			storage = pool.Get().(*[]byte)
 			var n int
 			n, remote, err = s.PacketConn.ReadFrom(*storage)
 			if err == nil {
@@ -236,9 +236,7 @@ func (s *Server) serveUDP(r *serverState) error {
 			return err
 		}
 		if len(packet) > size {
-			if storage != nil {
-				pool.Put(storage)
-			}
+			pool.Put(storage)
 			continue
 		}
 		select {
@@ -248,9 +246,7 @@ func (s *Server) serveUDP(r *serverState) error {
 		}
 		r.handlers.Go(func() {
 			defer func() {
-				if storage != nil {
-					pool.Put(storage)
-				}
+				pool.Put(storage)
 				<-slots
 			}()
 			s.dispatch(&serverWriter{packet: s.PacketConn, remote: remote, session: session}, packet)

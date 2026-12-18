@@ -10,6 +10,15 @@ import (
 	"github.com/wiredlush/luna-dns/pkg/dns"
 )
 
+type wireRule struct {
+	revision uint64
+	question string
+	domain   string
+	source   QuerySource
+	answer   [28]byte
+	size     int
+}
+
 type wireNameTable [256]atomic.Pointer[string]
 
 var wireNameSeed = maphash.MakeSeed()
@@ -45,6 +54,15 @@ func (e *Engine) fastUDP(buf []byte) (n int, domain string, qtype uint16, source
 	typ := binary.BigEndian.Uint16(buf[end+1:])
 	if typ != dns.TypeA && typ != dns.TypeAAAA {
 		return
+	}
+	question := buf[12:]
+	version := e.ruleRevision.Load()
+	slot := &e.wireRules[byte(maphash.Bytes(wireNameSeed, question))]
+	if rule := slot.Load(); rule != nil && rule.revision == version && rule.question == string(question) {
+		binary.BigEndian.PutUint16(buf[2:], flags|wireReply)
+		binary.BigEndian.PutUint16(buf[6:], 1)
+		copy(buf[len(buf):len(buf)+rule.size], rule.answer[:])
+		return len(buf) + rule.size, rule.domain, typ, rule.source
 	}
 	var scratch [254]byte
 	name := scratch[:0]
@@ -126,5 +144,11 @@ func (e *Engine) fastUDP(buf []byte) (n int, domain string, qtype uint16, source
 		copy(rr[12:16], ip[:])
 	}
 	binary.BigEndian.PutUint16(rr[10:], uint16(size))
-	return len(buf) + 12 + size, e.wireNames.intern(name), typ, source
+	domain = e.wireNames.intern(name)
+	if source == SourceLocal || source == SourceBlocked {
+		rule := &wireRule{revision: version, question: string(question), domain: domain, source: source, size: 12 + size}
+		copy(rule.answer[:], rr[:rule.size])
+		slot.Store(rule)
+	}
+	return len(buf) + 12 + size, domain, typ, source
 }

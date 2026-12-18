@@ -445,9 +445,16 @@ func (m *Msg) Unpack(packet []byte) error {
 		}
 		*section = make([]RR, counts[i+1])
 		for j := range *section {
-			owner, err := d.name()
-			if err != nil {
-				return err
+			var owner string
+			if len(msg.Question) > 0 && d.pos+2 <= len(packet) && binary.BigEndian.Uint16(packet[d.pos:]) == 0xc00c {
+				owner = msg.Question[0].Name
+				d.pos += 2
+			} else {
+				var err error
+				owner, err = d.name()
+				if err != nil {
+					return err
+				}
 			}
 			if d.pos+10 > len(packet) {
 				return ErrBuf

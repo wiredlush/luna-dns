@@ -3,6 +3,7 @@ package engine
 import (
 	"fmt"
 	"net"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -30,15 +31,22 @@ func TestMixedUDP(t *testing.T) {
 				t.Fatal(err)
 			}
 			addr, _ := e.ListenAddress()
+			targets := []string{addr}
 			if bind == "0.0.0.0:0" {
-				_, port, _ := net.SplitHostPort(addr)
-				addr = "127.0.0.1:" + port
+				host, port, _ := net.SplitHostPort(addr)
+				targets[0] = "127.0.0.1:" + port
+				if runtime.GOOS == "linux" {
+					targets = append(targets, "127.0.0.2:"+port)
+					if host == "::" {
+						targets = append(targets, net.JoinHostPort("::1", port))
+					}
+				}
 			}
 			var wg sync.WaitGroup
 			for i := range clients {
 				wg.Go(func() {
 					client := dns.Client{Net: "udp", Timeout: 2 * time.Second}
-					conn, err := client.Dial(addr)
+					conn, err := client.Dial(targets[i%len(targets)])
 					if err != nil {
 						t.Error(err)
 						return

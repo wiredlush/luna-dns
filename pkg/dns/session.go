@@ -31,21 +31,28 @@ func ReadFromSessionUDP(c *net.UDPConn, buf []byte) (int, *SessionUDP, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	session := &SessionUDP{remote: remote}
-	if size > 0 {
-		if remote.IP.To4() != nil {
+	return n, NewSessionUDP(remote, UDPReplyControl(remote.IP.To4() != nil, aux[:size])), nil
+}
+
+func NewSessionUDP(remote *net.UDPAddr, control []byte) *SessionUDP {
+	return &SessionUDP{remote: remote, control: control}
+}
+
+func UDPReplyControl(is4 bool, aux []byte) []byte {
+	if len(aux) > 0 {
+		if is4 {
 			var info ipv4.ControlMessage
-			if info.Parse(aux[:size]) == nil && info.Dst.To4() != nil {
-				session.control = (&ipv4.ControlMessage{Src: info.Dst}).Marshal()
+			if info.Parse(aux) == nil && info.Dst.To4() != nil {
+				return (&ipv4.ControlMessage{Src: info.Dst}).Marshal()
 			}
 		} else {
 			var info ipv6.ControlMessage
-			if info.Parse(aux[:size]) == nil && info.Dst != nil {
-				session.control = (&ipv6.ControlMessage{Src: info.Dst, IfIndex: info.IfIndex}).Marshal()
+			if info.Parse(aux) == nil && info.Dst != nil {
+				return (&ipv6.ControlMessage{Src: info.Dst, IfIndex: info.IfIndex}).Marshal()
 			}
 		}
 	}
-	return n, session, nil
+	return nil
 }
 
 func WriteToSessionUDP(c *net.UDPConn, buf []byte, s *SessionUDP) (int, error) {

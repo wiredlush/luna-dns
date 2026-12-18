@@ -9,7 +9,7 @@ const distinctLimit = 16384
 
 type distinctSet struct {
 	mu    sync.Mutex
-	names sync.Map
+	names map[string]struct{}
 	size  atomic.Uint64
 }
 
@@ -17,16 +17,16 @@ func (d *distinctSet) add(name string) {
 	if d.size.Load() >= distinctLimit {
 		return
 	}
-	if _, ok := d.names.Load(name); ok {
-		return
-	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.size.Load() < distinctLimit {
-		if _, loaded := d.names.LoadOrStore(name, struct{}{}); !loaded {
-			d.size.Add(1)
-		}
+	if len(d.names) == distinctLimit {
+		return
 	}
+	if d.names == nil {
+		d.names = make(map[string]struct{})
+	}
+	d.names[name] = struct{}{}
+	d.size.Store(uint64(len(d.names)))
 }
 
 func (d *distinctSet) count() uint64 { return d.size.Load() }

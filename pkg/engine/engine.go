@@ -18,6 +18,8 @@ import (
 
 type Engine struct {
 	wireNames     wireNameTable
+	wireRules     [256]atomic.Pointer[wireRule]
+	ruleRevision  atomic.Uint64
 	hostMu        sync.RWMutex
 	hostTree      *tree.Tree
 	blocklistMu   sync.RWMutex
@@ -210,6 +212,7 @@ func (e *Engine) SetHosts(hosts []config.Host) {
 
 	e.hostMu.Lock()
 	e.hostTree = newTree
+	e.ruleRevision.Add(1)
 	e.hostMu.Unlock()
 
 	log.Printf("DNS records updated: %d entries", len(hosts))
@@ -223,6 +226,7 @@ func (e *Engine) AddHostEntry(host, ip string) {
 
 	e.hostMu.Lock()
 	e.hostTree.Insert(ent)
+	e.ruleRevision.Add(1)
 	e.hostMu.Unlock()
 	log.Printf("DNS record inserted: %s -> %s", host, ip)
 }
@@ -230,6 +234,7 @@ func (e *Engine) AddHostEntry(host, ip string) {
 func (e *Engine) RemoveHostEntry(host string) {
 	e.hostMu.Lock()
 	e.hostTree.Delete(host)
+	e.ruleRevision.Add(1)
 	e.hostMu.Unlock()
 	log.Printf("DNS record removed: %s", host)
 }
@@ -242,6 +247,7 @@ func (e *Engine) SetBlocklist(domains []string) {
 
 	e.blocklistMu.Lock()
 	e.blocklistTree = newTree
+	e.ruleRevision.Add(1)
 	e.blocklistMu.Unlock()
 
 	log.Printf("Blocklist updated: %d entries", len(domains))
@@ -254,6 +260,7 @@ func (e *Engine) AddBlocklistEntry(domain string) {
 	}
 	e.blocklistMu.Lock()
 	e.blocklistTree.Insert(ent)
+	e.ruleRevision.Add(1)
 	e.blocklistMu.Unlock()
 	log.Printf("Blocklist entry inserted: %s", domain)
 }
@@ -261,6 +268,7 @@ func (e *Engine) AddBlocklistEntry(domain string) {
 func (e *Engine) RemoveBlocklistEntry(domain string) {
 	e.blocklistMu.Lock()
 	e.blocklistTree.Delete(domain)
+	e.ruleRevision.Add(1)
 	e.blocklistMu.Unlock()
 	log.Printf("Blocklist entry removed: %s", domain)
 }
@@ -286,6 +294,7 @@ func (b *BlocklistBuilder) Add(domains []string) {
 func (b *BlocklistBuilder) Apply() {
 	b.engine.blocklistMu.Lock()
 	b.engine.blocklistTree = b.tree
+	b.engine.ruleRevision.Add(1)
 	b.engine.blocklistMu.Unlock()
 
 	log.Printf("Blocklist updated: %d entries", b.count)

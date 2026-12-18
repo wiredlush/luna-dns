@@ -38,7 +38,10 @@ func (e *Engine) serve(s *dns.Server) error {
 	r := &udpReader{engine: e}
 	if conn.LocalAddr().(*net.UDPAddr).IP.IsUnspecified() {
 		s.PacketConn = conn
-		s.DecorateReader = func(base dns.Reader) dns.Reader { r.Reader = base; return r }
+		s.DecorateReader = func(base dns.Reader) dns.Reader {
+			r.Reader = base
+			return wrapReader(&directUDP{UDPConn: conn, reader: r})
+		}
 	} else {
 		s.PacketConn = wrapUDP(&directUDP{UDPConn: conn, reader: r})
 	}
@@ -67,17 +70,16 @@ func (c *directUDP) ReadFrom(buf []byte) (int, net.Addr, error) {
 	}
 }
 
-func (r *udpReader) ReadUDP(conn *net.UDPConn, _ time.Duration) ([]byte, *dns.SessionUDP, error) {
-	buf := make([]byte, udpBufferSize+1)
+func (r *udpReader) ReadUDP(conn *net.UDPConn, timeout time.Duration) ([]byte, *dns.SessionUDP, error) {
 	for {
-		n, session, err := dns.ReadFromSessionUDP(conn, buf)
+		buf, session, err := r.Reader.ReadUDP(conn, timeout)
 		if err != nil {
 			return nil, nil, err
 		}
 		start := time.Now()
-		size, name, typ, source := r.engine.fastUDP(buf[:n])
+		size, name, typ, source := r.engine.fastUDP(buf)
 		if size == 0 {
-			return buf[:n], session, nil
+			return buf, session, nil
 		}
 		_, err = dns.WriteToSessionUDP(conn, buf[:size], session)
 		r.record(session.RemoteAddr().(*net.UDPAddr).AddrPort().Addr(), name, typ, source, start, err)

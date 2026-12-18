@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net"
 	"strings"
 	"sync"
@@ -104,9 +106,122 @@ func TestUDPTransport(t *testing.T) {
 		t.Fatal(m, outcome)
 	}
 	cancel()
-	if _, err := pool.exchange(ctx, peer, q, gen); err != context.Canceled {
+	if _, _, err := (&dns.Client{Net: peer.Network}).ExchangeContext(ctx, q, peer.Addr); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
+}
+
+func TestUpstreamPriority(t *testing.T) {
+	var pool upstreamPool
+	defer pool.reset()
+	slow := config.DNS{Network: "udp", Addr: "192.0.2.1:53"}
+	fast := config.DNS{Network: "udp", Addr: "192.0.2.2:53"}
+	chain := []config.DNS{slow, fast}
+	gen := pool.prioritize(chain)
+	pool.observe(slow, 2*time.Millisecond, false, gen)
+	pool.observe(fast, 300*time.Microsecond, false, gen)
+	pool.prioritize(chain)
+	if chain[0] != fast {
+		t.Fatal("slower server preferred")
+	}
+	pool.observe(fast, 300*time.Microsecond, true, gen)
+	pool.prioritize(chain)
+	if chain[0] != slow {
+		t.Fatal("failed server preferred")
+	}
+	pool.observe(fast, 1900*time.Microsecond, false, gen)
+	pool.prioritize(chain)
+	if chain[0] != slow {
+		t.Fatal("rotation changed for similar latencies")
+	}
+}
+
+func TestConcurrentTCPReuse(t *testing.T) {
+	const clients = 4
+	arrived := make(chan string, clients)
+	resume := make(chan struct{})
+	server := upstream(t, "tcp", func(w dns.ResponseWriter, q *dns.Msg) {
+		arrived <- w.RemoteAddr().String()
+		<-resume
+		success(w, q)
+	})
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer close(resume)
+	var pool upstreamPool
+	defer pool.reset()
+	gen := pool.prioritize([]config.DNS{server})
+	seen := make(map[string]bool)
+	for range 2 {
+		deadline := time.Now().Add(3 * time.Second)
+		for i := range clients {
+			wg.Go(func() {
+				q := new(dns.Msg).SetQuestion("reuse.test.", dns.TypeA)
+				q.Id = uint16(i)
+				m, err := pool.exchangeUntil(server, q, gen, deadline)
+				if err != nil || m.Id != q.Id || len(m.Answer) != 1 {
+					t.Errorf("query %d: %v %v", i, m, err)
+				}
+			})
+		}
+		for range clients {
+			select {
+			case addr := <-arrived:
+				seen[addr] = true
+			case <-time.After(time.Until(deadline)):
+				t.Fatal("parallel requests did not reach upstream")
+			}
+		}
+		for range clients {
+			resume <- struct{}{}
+		}
+		wg.Wait()
+	}
+	if len(seen) != clients {
+		t.Fatalf("used %d connections for %d clients", len(seen), clients)
+	}
+}
+
+func TestTCPPoolLifetime(t *testing.T) {
+	var pool upstreamPool
+	defer pool.reset()
+	server := config.DNS{Network: "tcp", Addr: "127.0.0.1:53"}
+	gen := pool.prioritize([]config.DNS{server})
+	release := func() net.Conn {
+		a, b := net.Pipe()
+		t.Cleanup(func() { b.Close() })
+		pool.release(server, &dns.Conn{Conn: a}, gen)
+		return b
+	}
+	closed := func(c net.Conn) {
+		t.Helper()
+		c.SetReadDeadline(time.Now().Add(time.Second))
+		if _, err := c.Read(make([]byte, 1)); err != io.EOF {
+			t.Fatalf("expected closed connection, got %v", err)
+		}
+	}
+	first := release()
+	var last net.Conn
+	for range maxIdleTCP - 1 {
+		last = release()
+	}
+	closed(release())
+	pool.mu.Lock()
+	v := pool.peers[server]
+	v.idle[0].expires = time.Now().Add(-time.Second)
+	pool.mu.Unlock()
+	pool.expire(v, gen)
+	closed(first)
+	pool.mu.Lock()
+	count := len(v.idle)
+	pool.mu.Unlock()
+	if count != maxIdleTCP-1 {
+		t.Fatal(count)
+	}
+	pool.reset()
+	closed(last)
+	pool.prioritize([]config.DNS{server})
+	closed(release())
 }
 
 func TestUDPDatagramLimits(t *testing.T) {
