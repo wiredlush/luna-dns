@@ -1,49 +1,35 @@
 package tree
 
 import (
+	"strings"
+	"unique"
+
 	"github.com/wiredlush/luna-dns/pkg/entry"
 )
 
-func (t *Tree) Insert(entry *entry.Entry) {
-	foundTLD, _ := searchNode(&t.tlds, entry.TLD)
-	if foundTLD == nil {
-		switch entry.TLD {
-		case "*":
-			foundTLD = t.insertNode(&t.tlds, entry.TLD, entry.IP)
-		default:
-			foundTLD = t.insertNode(&t.tlds, entry.TLD, "")
-		}
-	}
-
-	current := foundTLD
-	for i, subdomain := range entry.Subdomains {
-		if subdomain != "*" && i != len(entry.Subdomains)-1 {
-			foundNode, _ := searchNode(&current.children, subdomain)
-			if foundNode == nil {
-				foundNode = t.insertNode(&current.children, subdomain, "")
-			}
-			current = foundNode
-			continue
-		}
-
-		foundNode, _ := searchNode(&current.children, subdomain)
-		if foundNode == nil {
-			foundNode = t.insertNode(&current.children, subdomain, entry.IP)
-		}
-		current = foundNode
-
-		if subdomain == "*" {
-			break
-		}
-	}
+func (t *Tree) Insert(e *entry.Entry) {
+	t.insert(e.Host, e.IP)
 }
 
-func (t *Tree) insertNode(nodes *map[string]*node, host string, ip string) *node {
-	(*nodes)[host] = &node{
-		ip:       ip,
-		children: map[string]*node{},
+func (t *Tree) Add(host, ip string) bool {
+	name, ok := entry.CanonicalHost(host)
+	if ok {
+		t.insert(name, ip)
 	}
+	return ok
+}
 
-	insertedNode, _ := searchNode(nodes, host)
-	return insertedNode
+func (t *Tree) insert(name, ip string) {
+	if name == "*" {
+		t.fallback = ip
+		return
+	}
+	if suffix, ok := strings.CutPrefix(name, "*."); ok {
+		if t.wildcards == nil {
+			t.wildcards = make(map[string]unique.Handle[string])
+		}
+		t.wildcards[suffix] = unique.Make(ip)
+		return
+	}
+	t.exact[name] = unique.Make(ip)
 }

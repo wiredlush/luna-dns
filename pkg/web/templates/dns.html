@@ -1,0 +1,135 @@
+<template id="dns">
+  <div class="dns-page">
+    <div class="dns-error" data-error="config"></div>
+    <section class="card" data-config hidden>
+      <div class="dns-heading">
+        <h2><i data-icon="Server" data-size="18"></i> DNS Server</h2>
+        <div class="dns-state"><button type="button"></button></div>
+      </div>
+      <div class="dns-restart" hidden>
+        <span>Restart to apply saved changes. <span data-active></span></span>
+        <button type="button"><i data-icon="RotateCw" data-size="12"></i> Restart</button>
+      </div>
+      <form class="dns-fields">
+        <div class="dns-pair">
+          <label><span class="label">Address</span>
+            <input class="input" name="addr" placeholder="0.0.0.0" required>
+          </label>
+          <label class="dns-port"><span class="label">Port</span>
+            <input class="input" name="port" type="number" min="1" max="65535" placeholder="5355" required>
+          </label>
+        </div>
+        <label><span class="label">Protocol</span>
+          <select class="input" name="network">
+            <option value="udp">UDP</option>
+            <option value="tcp">TCP</option>
+          </select>
+        </label>
+        <label><span class="label">Cache TTL (seconds)</span>
+          <input class="input" name="cache_ttl" type="number" min="1" placeholder="14400" required>
+        </label>
+        <div class="dns-options">
+          <label><span class="label">Cache capacity</span>
+            <input class="input" name="cache_capacity" type="number" min="1" max="1000000" required>
+          </label>
+          <label><span class="label">Attempt timeout (ms)</span>
+            <input class="input" name="attempt_timeout_ms" type="number" min="1" required>
+          </label>
+          <label><span class="label">Query timeout (ms)</span>
+            <input class="input" name="query_timeout_ms" type="number" max="60000" required>
+          </label>
+          <label><span class="label">Stale grace (seconds)</span>
+            <input class="input" name="serve_stale_seconds" type="number" min="0" max="86400" value="0" required
+              title="Serve expired unsigned answers only on network failure. Set to 0 to disable.">
+          </label>
+        </div>
+        <label class="dns-check"><input class="input" type="checkbox" name="prefetch"> Refresh popular records before expiry</label>
+        <label class="dns-check"><input class="input" type="checkbox" name="query_log"> Log individual DNS queries</label>
+        <div class="dns-actions"><button type="submit" class="btn"><i data-icon="Save" data-size="14"></i> Save</button></div>
+      </form>
+    </section>
+
+    <div class="dns-error" data-error="forwarders"></div>
+    <section class="card" data-list="forwarders">
+      <h2 class="card-title"><i data-icon="CircleArrowUp" data-size="18"></i> Upstream Forwarders</h2>
+      <p>Forwarders are selected by recent latency and availability. Failed queries are retried within the configured budget.</p>
+      <div class="dns-table">
+        <table class="data-table">
+          <thead><tr>
+            <th><span class="th-inner"><i data-icon="Globe" data-size="12"></i> Address</span></th>
+            <th><span class="th-inner"><i data-icon="Cable" data-size="12"></i> Port</span></th>
+            <th><span class="th-inner"><i data-icon="Network" data-size="12"></i> Protocol</span></th>
+            <th></th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="dns-actions"><button class="btn"><i data-icon="Plus" data-size="14"></i> New Forwarder</button></div>
+    </section>
+
+    <div class="dns-error" data-error="records"></div>
+    <section class="card" data-list="records">
+      <h2 class="card-title"><i data-icon="FileText" data-size="18"></i> DNS Records</h2>
+      <p>Custom DNS records that take priority over upstream responses.</p>
+      <div class="dns-table">
+        <table class="data-table">
+          <thead><tr>
+            <th><span class="th-inner"><i data-icon="Link" data-size="12"></i> Host</span></th>
+            <th><span class="th-inner"><i data-icon="MapPin" data-size="12"></i> IP</span></th>
+            <th></th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="dns-actions"><button class="btn"><i data-icon="Plus" data-size="14"></i> New Record</button></div>
+    </section>
+  </div>
+</template>
+
+<template id="dns-forwarders">
+  <dialog class="modal" aria-label="New Forwarder">
+    <div>
+      <div class="dns-heading">
+        <h2><i data-icon="Plus" data-size="18"></i> New Forwarder</h2>
+        <button class="dns-close" data-close aria-label="Close"><i data-icon="X" data-size="18"></i></button>
+      </div>
+      <form class="dns-fields">
+        <label><span class="label">Address</span>
+          <input class="input" name="addr" placeholder="8.8.8.8" required autofocus>
+        </label>
+        <div class="dns-pair">
+          <label><span class="label">Port</span>
+            <input class="input" name="port" type="number" min="1" max="65535" placeholder="53" value="53" required>
+          </label>
+          <label><span class="label">Protocol</span>
+            <select class="input" name="network">
+              <option value="udp">UDP</option>
+              <option value="tcp">TCP</option>
+            </select>
+          </label>
+        </div>
+        <button class="btn" type="submit" disabled>Add</button>
+      </form>
+    </div>
+  </dialog>
+</template>
+
+<template id="dns-records">
+  <dialog class="modal" aria-label="New Record">
+    <div>
+      <div class="dns-heading">
+        <h2><i data-icon="Plus" data-size="18"></i> New Record</h2>
+        <button class="dns-close" data-close aria-label="Close"><i data-icon="X" data-size="18"></i></button>
+      </div>
+      <form class="dns-fields">
+        <label><span class="label">Host</span>
+          <input class="input" name="host" placeholder="example.com or *.example.com" required autofocus>
+        </label>
+        <label><span class="label">IP Address</span>
+          <input class="input" name="ip" placeholder="127.0.0.1" required>
+        </label>
+        <button class="btn" type="submit" disabled>Add</button>
+      </form>
+    </div>
+  </dialog>
+</template>

@@ -63,7 +63,6 @@ func TestDeletePrunesEmptyIntermediateNodes(t *testing.T) {
 
 	tr.Delete("deep.sub.example.com")
 
-	// The intermediate nodes (example, sub) should be pruned
 	ip, _ := tr.Search("deep.sub.example.com")
 	if ip != "" {
 		t.Fatal("Expected empty after delete")

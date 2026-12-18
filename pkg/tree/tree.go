@@ -1,16 +1,13 @@
 package tree
 
-type Tree struct {
-	tlds map[string]*node
-}
+import "unique"
 
-type node struct {
-	children map[string]*node
-	ip       string
+type Tree struct {
+	exact     map[string]unique.Handle[string]
+	wildcards map[string]unique.Handle[string]
+	fallback  string
 }
 
 func NewTree() *Tree {
-	return &Tree{
-		tlds: map[string]*node{},
-	}
+	return &Tree{exact: make(map[string]unique.Handle[string])}
 }

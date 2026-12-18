@@ -1,0 +1,55 @@
+<template id="blocklist">
+  <div class="blocklist">
+    <div data-error hidden></div>
+    <dialog class="modal" aria-label="New entry" id="entry">
+      <div>
+        <div class="modal-heading">
+          <h2><i data-icon="Plus" data-size="18"></i>New Entry</h2>
+          <button class="close" data-close aria-label="Close"><i data-icon="X" data-size="18"></i></button>
+        </div>
+        <form>
+          <label><span class="label">Domain</span>
+            <input class="input" name="domain" placeholder="ads.example.com or *.tracking.com" required>
+          </label>
+          <button class="btn" disabled>Add</button>
+        </form>
+      </div>
+    </dialog>
+    <dialog class="modal" aria-label="Upload blocklist" id="upload">
+      <div>
+        <div class="modal-heading">
+          <h2><i data-icon="Upload" data-size="18"></i>Upload Blocklist</h2>
+          <button class="close" data-close aria-label="Close"><i data-icon="X" data-size="18"></i></button>
+        </div>
+        <form>
+          <p class="description">Supports plain domain lists, AdBlock Plus and hosts file formats. Max file size 15MB. Duplicates are skipped automatically.</p>
+          <input class="input" type="file" name="file" accept=".txt,.csv,.list" required>
+          <button class="btn"><i data-icon="Upload" data-size="14"></i>Upload</button>
+        </form>
+      </div>
+    </dialog>
+    <section class="card">
+      <h2 class="card-title"><i data-icon="ShieldBan" data-size="18"></i>Blocklist<span class="badge" hidden></span></h2>
+      <p class="description">Blocked domains resolve to 0.0.0.0. Supports wildcards like *.ads.example.com</p>
+      <div class="search">
+        <i data-icon="Search" data-size="14"></i>
+        <input class="input" placeholder="Search domains...">
+      </div>
+      <div style="overflow-x:auto">
+        <table class="data-table">
+          <thead><tr>
+            <th><span class="th-inner"><i data-icon="Link" data-size="12"></i> Domain</span></th>
+            <th style="width:1%"></th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div data-pages hidden></div>
+      <div class="actions">
+        <button class="btn outline" data-clear hidden><i data-icon="Trash2" data-size="14"></i>Clear All</button>
+        <button class="btn outline" data-open="upload"><i data-icon="Upload" data-size="14"></i>Upload File</button>
+        <button class="btn" data-open="entry"><i data-icon="Plus" data-size="14"></i>New Entry</button>
+      </div>
+    </section>
+  </div>
+</template>

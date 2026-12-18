@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="/logo.svg" type="image/svg+xml">
+  <link rel="license" href="/lucide-LICENSE.txt" title="Lucide and Feather icons">
+  <title>Luna DNS</title>
+  <script>
+    try {
+      if (localStorage.getItem("luna-theme") === "dark") document.documentElement.dataset.theme = "dark";
+    } catch {}
+  </script>
+  <link rel="stylesheet" href="/base.css">
+  <link rel="stylesheet" href="/dashboard.css">
+  <link rel="stylesheet" href="/dns.css">
+  <link rel="stylesheet" href="/accounts.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div id="root"></div>
+  <div id="notifications" role="status" aria-live="polite"></div>
+  <template id="login">
+    <div class="login">
+      <img src="/logo.svg" alt="Luna DNS">
+      <form>
+        <input type="text" name="username" placeholder="Username" autocomplete="username" required>
+        <input type="password" name="password" placeholder="Password" autocomplete="current-password" required>
+        <div role="alert"></div>
+        <button type="submit">Sign in</button>
+      </form>
+    </div>
+  </template>
+  <template id="layout">
+    <div class="layout">
+      <header class="navbar">
+        <img src="/logo.svg" alt="Luna DNS">
+        <nav>
+          <a href="/" aria-label="Dashboard" title="Dashboard"><i data-icon="LayoutDashboard"></i><span>Dashboard</span></a>
+          <a href="/dns" aria-label="DNS" title="DNS"><i data-icon="Server"></i><span>DNS</span></a>
+          <a href="/blocklist" aria-label="Blocklist" title="Blocklist"><i data-icon="ShieldBan"></i><span>Blocklist</span></a>
+          <a href="/security" aria-label="Security" title="Security"><i data-icon="ShieldCheck"></i><span>Security</span></a>
+          <a href="/users" aria-label="Users" title="Users"><i data-icon="Users"></i><span>Users</span></a>
+        </nav>
+        <button class="nav-action" id="theme" aria-label="Dark mode"></button>
+        <button class="nav-action" id="logout" title="Logout"><i data-icon="LogOut"></i></button>
+      </header>
+      <main><div id="page"></div></main>
+    </div>
+  </template>
+  <template id="confirm">
+    <dialog class="modal confirm">
+      <div>
+        <div class="modal-heading">
+          <h2><i data-icon="Trash2" data-size="18"></i><span></span></h2>
+          <button class="close" data-close aria-label="Close"><i data-icon="X" data-size="18"></i></button>
+        </div>
+        <p></p>
+        <div class="actions">
+          <button class="cancel" data-close>Cancel</button>
+          <button class="btn">Delete</button>
+        </div>
+      </div>
+    </dialog>
+  </template>
+</body>
+</html>

@@ -12,22 +12,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v3
-        with:
-          fetch-depth: 0
+        uses: actions/checkout@v7
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      - name: Test Go packages
+        run: go test -race -v ./...
+      - name: Build Luna DNS
+        run: make
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: web/package-lock.json
-      - name: Build frontend
-        run: make frontend
-      - name: Test CLI
-        run: go test -race -v ./...
-      - name: Test web
-        run: go test -race -v -tags web ./...
+          cache-dependency-path: tests/browser/package-lock.json
+      - name: Install browser test dependencies
+        run: npm ci --prefix tests/browser
+      - name: Test browser flows
+        run: npm test --prefix tests/browser

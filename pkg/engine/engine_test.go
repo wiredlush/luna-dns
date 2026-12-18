@@ -1,15 +1,16 @@
 package engine
 
 import (
-	"fmt"
 	"net"
-	"os"
 	"reflect"
+	"runtime"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/miekg/dns"
 	"github.com/wiredlush/luna-dns/pkg/config"
+	"github.com/wiredlush/luna-dns/pkg/dns"
 )
 
 type testResponseWriter struct {
@@ -25,7 +26,7 @@ func (w *testResponseWriter) RemoteAddr() net.Addr {
 }
 
 func (w *testResponseWriter) WriteMsg(m *dns.Msg) error {
-	w.outMessage = m
+	w.outMessage = m.Copy()
 	return nil
 }
 
@@ -36,14 +37,6 @@ func (w *testResponseWriter) Write([]byte) (int, error) {
 func (w *testResponseWriter) Close() error {
 	return nil
 }
-
-func (w *testResponseWriter) TsigStatus() error {
-	return nil
-}
-
-func (w *testResponseWriter) TsigTimersOnly(bool) {}
-
-func (w *testResponseWriter) Hijack() {}
 
 func TestNewEngine(t *testing.T) {
 	_, err := NewEngine(&config.Config{
@@ -71,40 +64,37 @@ func TestNewEngine(t *testing.T) {
 }
 
 func TestEngineStart(t *testing.T) {
-	e, _ := NewEngine(&config.Config{
-		Addr:    "127.0.0.1:53555",
-		Network: "tcp",
-		Hosts: []config.Host{
-			{
-				Host: "google.com",
-				IP:   "127.0.0.1",
-			},
-		},
-	})
-
-	go func() {
-		err := e.Start()
-		if err != nil {
-			t.Errorf("Start returned an error: %v", err)
+	e, _ := NewEngine(&config.Config{Addr: "127.0.0.1:0", Network: "tcp"})
+	done := make(chan error, 1)
+	go func() { done <- e.Start() }()
+	timeout := time.After(3 * time.Second)
+	for !e.Running() {
+		select {
+		case err := <-done:
+			t.Fatal(err)
+		case <-timeout:
+			t.Fatal("listener did not start")
+		default:
+			runtime.Gosched()
 		}
-	}()
-
-	time.Sleep(100 * time.Millisecond)
-
-	conn, err := net.Dial(e.network, e.addr)
+	}
+	addr, network := e.ListenAddress()
+	conn, err := net.Dial(network, addr)
 	if err != nil {
-		t.Fatalf("Failed to dial DNS server: %v", err)
+		t.Fatal(err)
 	}
 	conn.Close()
-
-	if err := e.Stop(); err != nil {
-		t.Fatalf("Stop returned an error: %v", err)
+	if err = e.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if err = <-done; err != nil {
+		t.Fatal(err)
 	}
 }
 
 func TestEngineStopNotRunning(t *testing.T) {
 	e, _ := NewEngine(&config.Config{
-		Addr:    "127.0.0.1:53556",
+		Addr:    "127.0.0.1:0",
 		Network: "udp",
 	})
 
@@ -115,66 +105,49 @@ func TestEngineStopNotRunning(t *testing.T) {
 }
 
 func TestEngineStartAlreadyRunning(t *testing.T) {
-	e, _ := NewEngine(&config.Config{
-		Addr:    "127.0.0.1:53557",
-		Network: "tcp",
-	})
-
-	go e.Start()
-	time.Sleep(100 * time.Millisecond)
+	e := newTestEngine()
+	if err := e.StartBackground(); err != nil {
+		t.Fatal(err)
+	}
 	defer e.Stop()
-
-	err := e.Start()
-	if err == nil {
-		t.Fatal("Expected error when starting an already running engine")
+	if err := e.Start(); err == nil {
+		t.Fatal("duplicate start succeeded")
 	}
 }
 
 func TestEngineRestart(t *testing.T) {
-	e, _ := NewEngine(&config.Config{
-		Addr:    "127.0.0.1:53558",
-		Network: "tcp",
-		Hosts: []config.Host{
-			{
-				Host: "google.com",
-				IP:   "127.0.0.1",
-			},
-		},
-	})
-
-	go e.Start()
-	time.Sleep(100 * time.Millisecond)
-
-	conn, err := net.Dial(e.network, e.addr)
-	if err != nil {
-		t.Fatalf("Failed to dial DNS server on first start: %v", err)
+	e, _ := NewEngine(&config.Config{Addr: "127.0.0.1:0", Network: "tcp"})
+	for range 3 {
+		if err := e.StartBackground(); err != nil {
+			t.Fatal(err)
+		}
+		addr, network := e.ListenAddress()
+		conn, err := net.Dial(network, addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conn.Close()
+		var wg sync.WaitGroup
+		var successes atomic.Int32
+		for range 4 {
+			wg.Go(func() {
+				e.Running()
+				e.Uptime()
+				if e.Stop() == nil {
+					successes.Add(1)
+				}
+			})
+		}
+		wg.Wait()
+		if successes.Load() != 1 || e.Running() {
+			t.Fatal("invalid concurrent stop")
+		}
 	}
-	conn.Close()
-
-	if err := e.Stop(); err != nil {
-		t.Fatalf("Stop returned an error: %v", err)
-	}
-
-	_, err = net.Dial(e.network, e.addr)
-	if err == nil {
-		t.Fatal("Expected connection to fail after stop")
-	}
-
-	go e.Start()
-	time.Sleep(100 * time.Millisecond)
-
-	conn, err = net.Dial(e.network, e.addr)
-	if err != nil {
-		t.Fatalf("Failed to dial DNS server after restart: %v", err)
-	}
-	conn.Close()
-
-	e.Stop()
 }
 
 func TestHandler(t *testing.T) {
 	engine, _ := NewEngine(&config.Config{
-		Addr:    "127.0.0.1:53555",
+		Addr:    "127.0.0.1:0",
 		Network: "udp",
 		Hosts: []config.Host{
 			{
@@ -191,15 +164,13 @@ func TestHandler(t *testing.T) {
 		},
 		Question: []dns.Question{{
 			Name:  "google.com.",
-			Qtype: dns.TypeA,
+			Qtype: dns.TypeA, Qclass: dns.ClassINET,
 		}},
 	})
 
-	response := testW.outMessage.Answer[0]
-	expected, _ := dns.NewRR(fmt.Sprintf("%s A %s",
-		"google.com", "127.0.0.1"))
-	if response.String() != expected.String() {
-		t.Fail()
+	response, ok := testW.outMessage.Answer[0].(*dns.A)
+	if !ok || response.Hdr.Name != "google.com." || !response.A.Equal(net.IPv4(127, 0, 0, 1)) {
+		t.Fatal(testW.outMessage)
 	}
 }
 
@@ -256,41 +227,9 @@ func TestEngineBuildForwardChain(t *testing.T) {
 	}
 }
 
-func TestEngineForward(t *testing.T) {
-	engine, _ := NewEngine(&config.Config{
-		Addr:    "127.0.0.1:53555",
-		Network: "udp",
-		DNS: []config.DNS{
-			{
-				Addr:    "8.8.8.8:53",
-				Network: "udp",
-			},
-			{
-				Addr:    "8.8.4.4:53",
-				Network: "udp",
-			},
-		},
-	})
-
-	msg := &dns.Msg{}
-	msg.SetQuestion("www.example.com.", dns.TypeA)
-	engine.cache.Insert([]dns.Question{msg.Question[0]}, []dns.RR{})
-	engine.forward(msg, nil)
-	if len(msg.Answer) != 0 {
-		t.Fail()
-	}
-
-	msg = &dns.Msg{}
-	msg.SetQuestion("www.google.com.", dns.TypeA)
-	engine.forward(msg, nil)
-	if len(msg.Answer) == 0 {
-		t.Fail()
-	}
-}
-
 func newTestEngine() *Engine {
 	e, _ := NewEngine(&config.Config{
-		Addr:    "127.0.0.1:53555",
+		Addr:    "127.0.0.1:0",
 		Network: "udp",
 		DNS: []config.DNS{
 			{Addr: "8.8.8.8:53", Network: "udp"},
@@ -299,131 +238,9 @@ func newTestEngine() *Engine {
 	return e
 }
 
-func writeTmpFile(t *testing.T, content string) string {
-	t.Helper()
-	f, err := os.CreateTemp("", "blocklist-*.txt")
-	if err != nil {
-		t.Fatalf("Error creating temporary file: %s", err)
-	}
-	if _, err := f.WriteString(content); err != nil {
-		t.Fatalf("Error writing to temporary file: %s", err)
-	}
-	f.Close()
-	t.Cleanup(func() { os.Remove(f.Name()) })
-	return f.Name()
-}
-
-func TestProcessFileValidDomains(t *testing.T) {
-	path := writeTmpFile(t, "example.com\nexample.net\nexample.org\n")
-	engine := newTestEngine()
-	engine.processFile(path, engine.blocklistTree)
-
-	for _, domain := range []string{"example.com", "example.net", "example.org"} {
-		ip, err := engine.blocklistTree.Search(domain)
-		if err != nil || ip == "" {
-			t.Errorf("Expected domain %s to be blocked", domain)
-		}
-	}
-}
-
-func TestProcessFileCommentsAndEmptyLines(t *testing.T) {
-	content := "# this is a comment\n! another comment\n\n  \nexample.com\n# ignored\ntest.org\n"
-	path := writeTmpFile(t, content)
-	engine := newTestEngine()
-	engine.processFile(path, engine.blocklistTree)
-
-	for _, domain := range []string{"example.com", "test.org"} {
-		ip, err := engine.blocklistTree.Search(domain)
-		if err != nil || ip == "" {
-			t.Errorf("Expected domain %s to be blocked", domain)
-		}
-	}
-
-	for _, bad := range []string{"this", "another"} {
-		ip, _ := engine.blocklistTree.Search(bad)
-		if ip != "" {
-			t.Errorf("Comment-derived entry %s should not be in tree", bad)
-		}
-	}
-}
-
-func TestProcessFileInvalidEntries(t *testing.T) {
-	content := "example.com\ninvalid\n.bad.\nok.net\n"
-	path := writeTmpFile(t, content)
-	engine := newTestEngine()
-	engine.processFile(path, engine.blocklistTree)
-
-	ip, err := engine.blocklistTree.Search("example.com")
-	if err != nil || ip == "" {
-		t.Error("Expected example.com to be blocked")
-	}
-	ip, err = engine.blocklistTree.Search("ok.net")
-	if err != nil || ip == "" {
-		t.Error("Expected ok.net to be blocked")
-	}
-}
-
-func TestProcessFileWildcards(t *testing.T) {
-	content := "*.ads.example.com\ntracking.net\n"
-	path := writeTmpFile(t, content)
-	engine := newTestEngine()
-	engine.processFile(path, engine.blocklistTree)
-
-	ip, err := engine.blocklistTree.Search("banner.ads.example.com")
-	if err != nil || ip == "" {
-		t.Error("Expected banner.ads.example.com to be blocked by wildcard")
-	}
-
-	ip, err = engine.blocklistTree.Search("tracking.net")
-	if err != nil || ip == "" {
-		t.Error("Expected tracking.net to be blocked")
-	}
-}
-
-func TestProcessFileNotFound(t *testing.T) {
-	engine := newTestEngine()
-	engine.processFile("/nonexistent/blocklist.txt", engine.blocklistTree)
-}
-
-func TestLoadBlocklistsEmpty(t *testing.T) {
-	engine := newTestEngine()
-	engine.loadBlocklists()
-}
-
-func TestLoadBlocklistsWithFiles(t *testing.T) {
-	path1 := writeTmpFile(t, "one.com\ntwo.com\n")
-	path2 := writeTmpFile(t, "three.org\n")
-
-	e, _ := NewEngine(&config.Config{
-		Addr:       "127.0.0.1:53555",
-		Network:    "udp",
-		DNS:        []config.DNS{{Addr: "8.8.8.8:53", Network: "udp"}},
-		Blocklists: []string{path1, path2},
-	})
-	e.loadBlocklists()
-
-	for _, domain := range []string{"one.com", "two.com", "three.org"} {
-		ip, err := e.blocklistTree.Search(domain)
-		if err != nil || ip == "" {
-			t.Errorf("Expected domain %s to be blocked after loadBlocklists", domain)
-		}
-	}
-}
-
-func TestProcessFileBlocksToZeroIP(t *testing.T) {
-	path := writeTmpFile(t, "blocked.com\n")
-	engine := newTestEngine()
-	engine.processFile(path, engine.blocklistTree)
-
-	ip, _ := engine.blocklistTree.Search("blocked.com")
-	if ip != "0.0.0.0" {
-		t.Errorf("Expected blocked IP to be 0.0.0.0, got %s", ip)
-	}
-}
-
 func TestNewEngineDefaultCacheTTL(t *testing.T) {
 	e, err := NewEngine(&config.Config{
-		Addr:    "127.0.0.1:53600",
+		Addr:    "127.0.0.1:0",
 		Network: "udp",
 	})
 	if err != nil {
@@ -436,7 +253,7 @@ func TestNewEngineDefaultCacheTTL(t *testing.T) {
 
 func TestNewEngineCustomCacheTTL(t *testing.T) {
 	e, err := NewEngine(&config.Config{
-		Addr:     "127.0.0.1:53601",
+		Addr:     "127.0.0.1:0",
 		Network:  "udp",
 		CacheTTL: 3600,
 	})
@@ -457,7 +274,7 @@ func TestRunningFalseWhenNotStarted(t *testing.T) {
 
 func TestRunningTrueWhenStarted(t *testing.T) {
 	e, _ := NewEngine(&config.Config{
-		Addr:    "127.0.0.1:53602",
+		Addr:    "127.0.0.1:0",
 		Network: "udp",
 	})
 	if err := e.StartBackground(); err != nil {
@@ -472,7 +289,7 @@ func TestRunningTrueWhenStarted(t *testing.T) {
 
 func TestStartBackgroundSuccess(t *testing.T) {
 	e, _ := NewEngine(&config.Config{
-		Addr:    "127.0.0.1:53603",
+		Addr:    "127.0.0.1:0",
 		Network: "udp",
 	})
 	if err := e.StartBackground(); err != nil {
@@ -487,7 +304,7 @@ func TestStartBackgroundSuccess(t *testing.T) {
 
 func TestStartBackgroundAlreadyRunning(t *testing.T) {
 	e, _ := NewEngine(&config.Config{
-		Addr:    "127.0.0.1:53604",
+		Addr:    "127.0.0.1:0",
 		Network: "udp",
 	})
 	if err := e.StartBackground(); err != nil {
@@ -503,7 +320,7 @@ func TestStartBackgroundAlreadyRunning(t *testing.T) {
 
 func TestStartBackgroundBindError(t *testing.T) {
 	e1, _ := NewEngine(&config.Config{
-		Addr:    "127.0.0.1:53605",
+		Addr:    "127.0.0.1:0",
 		Network: "udp",
 	})
 	if err := e1.StartBackground(); err != nil {
@@ -511,22 +328,32 @@ func TestStartBackgroundBindError(t *testing.T) {
 	}
 	defer e1.Stop()
 
+	addr, _ := e1.ListenAddress()
 	e2, _ := NewEngine(&config.Config{
-		Addr:    "127.0.0.1:53605",
+		Addr:    addr,
 		Network: "udp",
 	})
-	err := e2.StartBackground()
-	if err == nil {
-		t.Fatal("Expected bind error on same port")
+	for range 10 {
+		err := e2.StartBackground()
+		if err == nil {
+			t.Fatal("Expected bind error on same port")
+		}
+		if e2.Running() {
+			t.Fatal("Engine should not be running after bind failure")
+		}
 	}
-	if e2.Running() {
-		t.Fatal("Engine should not be running after bind failure")
+	if err := e1.Stop(); err != nil {
+		t.Fatal(err)
 	}
+	if err := e2.StartBackground(); err != nil {
+		t.Fatal(err)
+	}
+	e2.Stop()
 }
 
 func TestStopSuccess(t *testing.T) {
 	e, _ := NewEngine(&config.Config{
-		Addr:    "127.0.0.1:53606",
+		Addr:    "127.0.0.1:0",
 		Network: "udp",
 	})
 	if err := e.StartBackground(); err != nil {
@@ -689,4 +516,8 @@ func TestSetBlocklistEmpty(t *testing.T) {
 	if ip != "" {
 		t.Error("Expected empty blocklist after setting nil")
 	}
+}
+
+func addressRecord(name, ip string) *dns.A {
+	return &dns.A{Hdr: dns.RR_Header{Name: name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 3600}, A: net.ParseIP(ip).To4()}
 }

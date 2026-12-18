@@ -1,0 +1,98 @@
+<template id="dashboard">
+  <p class="dashboard-loading">Loading dashboard…</p>
+  <div class="dashboard" hidden>
+    <div class="dashboard-status">
+      <div class="dns-health"></div>
+      <span class="dns-address"><i data-icon="Server" data-size="13"></i><span></span></span>
+      <div><i data-icon="Clock" data-size="13"></i><strong>Uptime</strong><span data-stat="uptime"></span></div>
+      <div><i data-icon="Database" data-size="13"></i><strong>Cache</strong><span data-stat="cache"></span></div>
+      <div><i data-icon="Target" data-size="13"></i><strong>Hit Rate</strong><span data-stat="hits"></span></div>
+      <div class="dashboard-divider"></div>
+      <div><i data-icon="Cpu" data-size="13"></i><strong>CPU</strong><span data-stat="cpu"></span></div>
+      <div><i data-icon="MemoryStick" data-size="13"></i><strong>RAM</strong><span data-stat="ram"></span></div>
+      <div><i data-icon="HardDrive" data-size="13"></i><strong>Disk</strong><span data-stat="disk"></span></div>
+    </div>
+    <p class="dashboard-error" role="status" hidden></p>
+    <div class="dashboard-cards"></div>
+    <p class="traffic-note traffic-loading" role="status">Loading traffic…</p>
+    <div class="traffic-dashboard" hidden>
+      <p class="traffic-note traffic-stale" role="status" hidden>Traffic refresh failed. Showing the last snapshot.</p>
+      <div class="traffic-primary">
+        <section class="traffic-panel traffic-overview">
+          <header class="traffic-panel-header">
+            <h2><i data-icon="BarChart3" data-size="15"></i>DNS traffic</h2>
+            <label class="traffic-compare"><input type="checkbox" checked>Previous 24 hours</label>
+          </header>
+          <div class="traffic-summary"></div>
+          <div class="traffic-legend"></div>
+          <div class="traffic-chart" aria-label="DNS queries per 10-minute interval">
+            <div class="traffic-axis"></div>
+            <div class="traffic-chart-body">
+              <div class="traffic-grid" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+              <div class="traffic-bars"></div>
+              <div class="traffic-times"></div>
+            </div>
+          </div>
+        </section>
+        <div class="traffic-columns">
+          <section class="traffic-panel traffic-top">
+            <header class="traffic-panel-header">
+              <h2><i data-icon="Activity" data-size="15"></i>Top traffic</h2>
+              <select aria-label="Rank traffic by">
+                <option value="clients">Clients</option>
+                <option value="subnets">Subnets</option>
+                <option value="domains">Domains</option>
+                <option value="blocked_domains">Blocked domains</option>
+                <option value="blocked_clients">Blocked clients</option>
+                <option value="failed_domains">Failed domains</option>
+              </select>
+            </header>
+            <ul class="traffic-ranks"></ul>
+            <p class="traffic-note">No data in this period.</p>
+            <p class="traffic-note traffic-limited" hidden>Ranking counts are partial in high-cardinality intervals.</p>
+            <p class="traffic-note traffic-subnets" hidden>IPv4 /24 and IPv6 /64.</p>
+          </section>
+          <section class="traffic-panel traffic-outcomes">
+            <header class="traffic-panel-header"><h2><i data-icon="Network" data-size="15"></i>Resolution outcomes</h2></header>
+            <ul class="traffic-ranks"></ul>
+            <p class="traffic-note">No data in this period.</p>
+            <p class="traffic-note traffic-negative" hidden>NXDOMAIN counts as a negative answer. Connection errors and timeouts count as failures.</p>
+          </section>
+        </div>
+      </div>
+      <section class="traffic-panel traffic-forwarders">
+        <header class="traffic-panel-header"><h2><i data-icon="Server" data-size="15"></i>Forwarders</h2></header>
+        <div class="traffic-table-wrap" hidden>
+          <table class="traffic-table">
+            <thead><tr><th scope="col">Forwarder</th><th scope="col">Attempts</th><th scope="col">Errors</th><th scope="col">Timeouts</th><th scope="col">NXDOMAIN</th><th scope="col">Median</th><th scope="col">p95</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="traffic-note">No forwarder attempts in this period.</p>
+      </section>
+      <section class="traffic-panel traffic-recent">
+        <header class="traffic-panel-header"><h2><i data-icon="ListFilter" data-size="15"></i>Recent queries</h2></header>
+        <p class="traffic-note traffic-disabled" hidden>Recent query collection is disabled.</p>
+        <div class="traffic-inspector">
+          <div class="traffic-filters">
+            <input name="domain" aria-label="Filter by domain" placeholder="Domain">
+            <input name="client" aria-label="Filter by IP or subnet" placeholder="IP or subnet">
+            <input name="type" aria-label="Filter by record type" placeholder="Type (A, AAAA…)">
+            <select name="source" aria-label="Filter by source"><option value="">All sources</option></select>
+            <select name="outcome" aria-label="Filter by outcome"><option value="">All outcomes</option><option value="errors">Errors only</option></select>
+            <button type="button" disabled>Clear filters</button>
+          </div>
+          <p class="traffic-note traffic-interval" hidden></p>
+          <p class="traffic-note traffic-retry" role="status" hidden>Unable to refresh queries. Retrying…</p>
+          <div class="traffic-table-wrap" hidden>
+            <table class="traffic-table">
+              <thead><tr><th scope="col">Time</th><th scope="col">Client</th><th scope="col">Domain</th><th scope="col">Type</th><th scope="col">Source</th><th scope="col">Outcome</th><th scope="col">DNS reply</th><th scope="col">Latency</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p class="traffic-note traffic-empty">No matching recent queries.</p>
+        </div>
+      </section>
+    </div>
+  </div>
+</template>

@@ -1,8 +1,9 @@
-//go:build web
-
 package database
 
-import "fmt"
+import (
+	"net"
+	"strconv"
+)
 
 type DnsForwarder struct {
 	ID      uint   `gorm:"primaryKey" json:"id"`
@@ -12,12 +13,12 @@ type DnsForwarder struct {
 }
 
 func (f *DnsForwarder) DialAddr() string {
-	return fmt.Sprintf("%s:%d", f.Addr, f.Port)
+	return net.JoinHostPort(f.Addr, strconv.Itoa(f.Port))
 }
 
 func (d *Database) ListDnsForwarders() ([]DnsForwarder, error) {
 	var forwarders []DnsForwarder
-	result := d.db.Find(&forwarders)
+	result := d.db.Order("id").Find(&forwarders)
 	return forwarders, result.Error
 }
 
@@ -45,7 +46,9 @@ func (d *Database) DeleteDnsForwarder(id uint) error {
 
 func (d *Database) seedDefaultDnsForwarders() error {
 	var count int64
-	d.db.Model(&DnsForwarder{}).Count(&count)
+	if err := d.db.Model(&DnsForwarder{}).Count(&count).Error; err != nil {
+		return err
+	}
 	if count > 0 {
 		return nil
 	}

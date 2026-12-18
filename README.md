@@ -1,53 +1,38 @@
 <p align="center">
   <a href="https://github.com/wiredlush/luna-dns">
      <picture>
-    <img width="150" src="web/public/logo.svg"/>
+    <img width="150" src="pkg/web/static/logo.svg"/>
     </picture>
   </a>
   <br />
   <b>luna-dns</b>
   <br /> <br />
  <img src="https://img.shields.io/github/v/release/wiredlush/luna-dns" alt="Release" />
-  <a href="https://github.com/wiredlush/luna-dns/actions/workflows/build.yml" /><img src="https://github.com/wiredlush/luna-dns/actions/workflows/build.yml/badge.svg" alt="Build"></a>
-  <a href="https://github.com/wiredlush/luna-dns/actions/workflows/test.yml" /><img src="https://github.com/wiredlush/luna-dns/actions/workflows/test.yml/badge.svg" alt="Test"></a>
+  <a href="https://github.com/wiredlush/luna-dns/actions/workflows/build.yml"><img src="https://github.com/wiredlush/luna-dns/actions/workflows/build.yml/badge.svg" alt="Build"></a>
+  <a href="https://github.com/wiredlush/luna-dns/actions/workflows/test.yml"><img src="https://github.com/wiredlush/luna-dns/actions/workflows/test.yml/badge.svg" alt="Test"></a>
 </p>
-<h4 align="center">Straightforward DNS forwarder with cache, custom hosts and blocklists support</h3>
+<h4 align="center">DNS forwarder with caching, custom records and blocklists</h4>
 
 ---
 
-## Deployment
+## Run Luna DNS
 
-### Web dashboard
-
-Build with Go and Node.js, or download the `luna-dns` archive for your platform.
+Download `luna-dns` for your platform, or build it with Go\:
 
 ```bash
 make
 ./build/luna-dns
 ```
 
-Open https://localhost:8080. The first run prints the generated password for the
-`admin` user. Start the DNS resolver and configure auto-start from the dashboard.
-Without a custom TLS certificate, the dashboard uses a self-signed certificate.
+Open https://localhost:8080 and sign in as `admin` with the password printed
+on first launch. The dashboard uses a self-signed certificate by default.
+Configure the resolver under **DNS Server** and click **Start**. It starts
+automatically on subsequent launches until you stop it from the dashboard.
 
-SQLite stores the web configuration in `luna-dns/luna-dns.db` under your OS user
-configuration directory. An existing database next to the executable is still
-used for compatibility. Move it out of `build/` before running `make clean`, and
-use `-db /path/to/luna-dns.db` to select its new location.
+Luna DNS opens or creates `luna-dns.db` next to the executable.
+Use `-db /path/to/luna-dns.db` to open an existing database elsewhere.
 
-### Headless resolver
-
-Use this variant to keep an existing YAML deployment or run without the
-dashboard. It only needs Go to build.
-
-```bash
-make cli
-./build/luna-dns-cli config.yml
-```
-
-### Docker
-
-Use the `web` tag for the dashboard with a persistent database volume.
+## Docker
 
 ```bash
 docker run -d --name=luna-dns \
@@ -55,44 +40,15 @@ docker run -d --name=luna-dns \
   -p 5355:53/udp \
   -v luna-dns-data:/var/lib/luna-dns \
   --restart unless-stopped \
-  wiredlush/luna-dns:web
+  wiredlush/luna-dns:latest
 ```
 
-For YAML deployments, use `wiredlush/luna-dns:cli` and mount your config at
-`/etc/luna-dns/config.yml`. The `latest` tag still runs the CLI for compatibility.
+Use `docker logs luna-dns` for the initial password. This maps DNS to UDP port
+5355 on the host and persists SQLite in the `luna-dns-data` volume.
 
-## CLI configuration
+## Resolver
 
-A sample configuration is provided in the root of this repository (`config.yml`).
-
-```yml
-addr: "0.0.0.0:5355" # the address luna-dns will bind to
-network: "udp" # luna-dns server protocol (udp or tcp supported)
-cache_ttl: 14400 # after how long the cached data is cleared (expressed in seconds)
-
-# if a valid file path is set the logs will be written to that file
-# leave empty to disable log file
-log_file: "test.log"
-
-# remote dns servers to forward requests to (if not matching custom hosts)
-dns:
-  - addr: "8.8.8.8:53" # remote dns addr string
-    network: "tcp" # remote dns protocol (udp or tcp supported)
-  - addr: "8.8.4.4:53"
-    network: "udp"
-
-# custom hosts entries
-hosts:
-  - host: google.com # custom host domain or pattern (wildcards supported)
-    ip: 127.0.1.1 # custom host ip
-  - host: "test.com"
-    ip: 127.0.0.1
-  - host: "*.test.com" # wildcard pattern example
-    ip: 127.0.0.1
-
-# luna-dns supports blocklists from local files.
-# Supported formats: plain domain, AdBlock Plus (||domain^) and hosts file (0.0.0.0 domain).
-# Every blocked record resolves to 0.0.0.0
-blocklists:
-  - /path/to/blocklist.txt
-```
+Exact records take precedence over wildcards. Blocklist uploads accept plain
+domains, hosts files and AdBlock Plus domain rules. The cache respects upstream
+TTLs, refreshes popular records before expiry and caches negative replies with
+a valid SOA. The dashboard shows traffic, latency and upstream performance.

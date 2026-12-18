@@ -1,5 +1,3 @@
-//go:build web
-
 package database
 
 type DnsRecord struct {
@@ -10,7 +8,7 @@ type DnsRecord struct {
 
 func (d *Database) ListDnsRecords() ([]DnsRecord, error) {
 	var records []DnsRecord
-	result := d.db.Find(&records)
+	result := d.db.Order("id").Find(&records)
 	return records, result.Error
 }
 

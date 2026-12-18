@@ -1,0 +1,90 @@
+.accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+  padding: 2rem;
+}
+.accounts form {
+  display: flex;
+  flex-direction: column;
+  gap: .75rem;
+}
+.account-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: .75rem;
+}
+.account-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 1.25rem;
+  padding-bottom: .75rem;
+  border-bottom: 1px solid var(--border);
+}
+.account-heading h2 {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 600;
+}
+.account-name {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+.accounts .current-session { background: rgba(239,65,54,.04); }
+.accounts .data-table tr:has(.empty-row) { border-bottom: none; }
+.accounts .empty-row {
+  text-align: center;
+  color: var(--muted);
+}
+.accounts .logout-others {
+  display: flex;
+  align-items: center;
+  gap: .3rem;
+  padding: .6rem 1.2rem;
+  background: transparent;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: .8rem;
+  font-family: inherit;
+}
+.account-icon {
+  display: flex;
+  align-items: center;
+  padding: .3rem;
+  background: transparent;
+  color: var(--muted);
+  border: none;
+  cursor: pointer;
+}
+.account-icon.delete-user {
+  padding: .25rem;
+  color: var(--danger);
+}
+.accounts .field-error {
+  color: var(--danger);
+  font-size: .75rem;
+}
+.accounts input[aria-invalid="true"] { border-color: var(--danger); }
+.password-strength { margin-top: .4rem; }
+.password-strength > div {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--border);
+}
+.password-strength > div > div {
+  height: 100%;
+  border-radius: 2px;
+  background: currentColor;
+  transition: width .2s, background .2s;
+}
+.password-strength span {
+  font-size: .7rem;
+  text-transform: capitalize;
+}

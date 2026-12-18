@@ -1,9 +1,8 @@
-//go:build web
-
 package web
 
 import (
 	"cmp"
+	"maps"
 	"net/netip"
 	"slices"
 	"strconv"
@@ -72,11 +71,13 @@ type trafficPoint struct {
 	Local     uint64 `json:"local"`
 	Blocked   uint64 `json:"blocked"`
 	Forwarded uint64 `json:"forwarded"`
+	Coalesced uint64 `json:"coalesced"`
 	Other     uint64 `json:"other"`
 	Errors    uint64 `json:"errors"`
 }
 
 type trafficBucket struct {
+	shared      bool
 	point       trafficPoint
 	latency     latencyHistogram
 	cacheMisses uint64
@@ -103,6 +104,7 @@ type forwarderCount struct {
 }
 
 type trafficDetails struct {
+	shared     bool
 	at         int64
 	clients    map[string]rankCount
 	subnets    map[string]rankCount
@@ -125,13 +127,18 @@ type recentQuery struct {
 }
 
 type trafficMonitor struct {
-	mu        sync.Mutex
-	started   time.Time
-	retention time.Duration
-	buckets   [2 * trafficDay]trafficBucket
-	details   [trafficDay]trafficDetails
-	recent    [recentLimit]recentQuery
-	nextID    uint64
+	snapshotMu             sync.Mutex
+	scratch                [3]map[string]rankCount
+	published              time.Time
+	cached                 trafficSnapshot
+	mu                     sync.Mutex
+	started                time.Time
+	retention              time.Duration
+	buckets                [2 * trafficDay]trafficBucket
+	details                [trafficDay]trafficDetails
+	recent                 [recentLimit]recentQuery
+	nextID                 uint64
+	lastClient, lastSubnet string
 }
 
 func trafficSlot(at time.Time) int64 {
@@ -156,7 +163,7 @@ func querySubnet(client string) string {
 }
 
 func queryFailed(outcome string) bool {
-	return outcome != "NOERROR" && outcome != "NXDOMAIN"
+	return outcome != "NOERROR" && outcome != "NXDOMAIN" && outcome != "STALE"
 }
 
 func incrementRank(items map[string]rankCount, name string, blocked, failed bool) bool {
@@ -181,7 +188,6 @@ func incrementRank(items map[string]rankCount, name string, blocked, failed bool
 func (m *trafficMonitor) record(query engine.QueryObservation) {
 	slot := trafficSlot(query.Time)
 	at := trafficTime(slot)
-	subnet := querySubnet(query.Client)
 	domain := strings.ToLower(query.Domain)
 	if domain != "." {
 		domain = strings.TrimSuffix(domain, ".")
@@ -191,12 +197,21 @@ func (m *trafficMonitor) record(query engine.QueryObservation) {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.lastClient != query.Client {
+		m.lastClient = query.Client
+		m.lastSubnet = querySubnet(query.Client)
+	}
+	subnet := m.lastSubnet
 	bucket := &m.buckets[slot%int64(len(m.buckets))]
 	if bucket.point.At > at {
 		return
 	}
 	if bucket.point.At != at || bucket.outcomes == nil {
 		*bucket = trafficBucket{point: trafficPoint{At: at}, outcomes: make(map[string]uint64)}
+	}
+	if bucket.shared {
+		bucket.outcomes = maps.Clone(bucket.outcomes)
+		bucket.shared = false
 	}
 	bucket.point.Total++
 	switch query.Source {
@@ -206,6 +221,8 @@ func (m *trafficMonitor) record(query engine.QueryObservation) {
 		bucket.point.Local++
 	case engine.SourceBlocked:
 		bucket.point.Blocked++
+	case engine.SourceCoalesced:
+		bucket.point.Coalesced++
 	case engine.SourceForwarded:
 		bucket.point.Forwarded++
 	default:
@@ -227,6 +244,13 @@ func (m *trafficMonitor) record(query engine.QueryObservation) {
 				at: at, clients: make(map[string]rankCount), subnets: make(map[string]rankCount),
 				domains: make(map[string]rankCount), forwarders: make(map[forwarderKey]forwarderCount),
 			}
+		}
+		if detail.shared {
+			detail.clients = maps.Clone(detail.clients)
+			detail.domains = maps.Clone(detail.domains)
+			detail.subnets = maps.Clone(detail.subnets)
+			detail.forwarders = maps.Clone(detail.forwarders)
+			detail.shared = false
 		}
 		clientsOK := incrementRank(detail.clients, query.Client, blocked, failed)
 		subnetsOK := incrementRank(detail.subnets, subnet, blocked, failed)
@@ -316,27 +340,38 @@ func mergeRanks(into, from map[string]rankCount) {
 	}
 }
 
-func sortCounts(items []namedCount) {
-	slices.SortFunc(items, func(a, b namedCount) int {
-		if order := cmp.Compare(b.Count, a.Count); order != 0 {
-			return order
-		}
-		return cmp.Compare(a.Name, b.Name)
-	})
+func compareCounts(a, b namedCount) int {
+	if order := cmp.Compare(b.Count, a.Count); order != 0 {
+		return order
+	}
+	return cmp.Compare(a.Name, b.Name)
 }
 
 func topCounts(items map[string]rankCount, value func(rankCount) uint64) []namedCount {
-	result := make([]namedCount, 0, len(items))
+	const limit = 10
+	result := make([]namedCount, 0, limit)
 	for name, item := range items {
-		if count := value(item); count > 0 {
-			result = append(result, namedCount{Name: name, Count: count})
+		candidate := namedCount{Name: name, Count: value(item)}
+		if candidate.Count == 0 || len(result) == limit && compareCounts(candidate, result[limit-1]) >= 0 {
+			continue
 		}
+		i, _ := slices.BinarySearchFunc(result, candidate, compareCounts)
+		if len(result) < limit {
+			result = append(result, namedCount{})
+		}
+		copy(result[i+1:], result[i:])
+		result[i] = candidate
 	}
-	sortCounts(result)
-	return result[:min(10, len(result))]
+	return result
 }
 
 func (m *trafficMonitor) snapshot(now time.Time) trafficSnapshot {
+	m.snapshotMu.Lock()
+	defer m.snapshotMu.Unlock()
+	return m.aggregate(now)
+}
+
+func (m *trafficMonitor) aggregate(now time.Time) trafficSnapshot {
 	current := trafficSlot(now)
 	resp := trafficSnapshot{
 		IntervalSec: int(trafficInterval / time.Second),
@@ -345,9 +380,12 @@ func (m *trafficMonitor) snapshot(now time.Time) trafficSnapshot {
 		Forwarders:  make([]forwarderStats, 0),
 		Outcomes:    make([]namedCount, 0),
 	}
-	clients := make(map[string]rankCount)
-	subnets := make(map[string]rankCount)
-	domains := make(map[string]rankCount)
+	for i, table := range m.scratch {
+		if table == nil {
+			m.scratch[i] = make(map[string]rankCount)
+		}
+	}
+	clients, subnets, domains := m.scratch[0], m.scratch[1], m.scratch[2]
 	forwarders := make(map[forwarderKey]forwarderCount)
 	outcomes := make(map[string]uint64)
 	var latency latencyHistogram
@@ -355,9 +393,18 @@ func (m *trafficMonitor) snapshot(now time.Time) trafficSnapshot {
 	m.mu.Lock()
 	resp.StartedAt = m.started
 	resp.RetentionSec = int(m.retention / time.Second)
+	for i := range m.buckets {
+		m.buckets[i].shared = true
+	}
+	for i := range m.details {
+		m.details[i].shared = true
+	}
+	buckets, details := m.buckets, m.details
+	m.mu.Unlock()
+
 	for slot := current - 2*trafficDay + 1; slot <= current; slot++ {
 		at := trafficTime(slot)
-		bucket := &m.buckets[slot%int64(len(m.buckets))]
+		bucket := &buckets[slot%int64(len(buckets))]
 		point := trafficPoint{At: at}
 		if bucket.point.At == at {
 			point = bucket.point
@@ -381,7 +428,7 @@ func (m *trafficMonitor) snapshot(now time.Time) trafficSnapshot {
 			}
 		}
 
-		detail := &m.details[slot%trafficDay]
+		detail := &details[slot%trafficDay]
 		if detail.at == at {
 			mergeRanks(clients, detail.clients)
 			mergeRanks(subnets, detail.subnets)
@@ -398,7 +445,6 @@ func (m *trafficMonitor) snapshot(now time.Time) trafficSnapshot {
 			}
 		}
 	}
-	m.mu.Unlock()
 
 	if elapsed := now.Sub(time.Unix(resp.Series[0].At, 0)); elapsed > 0 {
 		if resp.StartedAt.After(time.Unix(resp.Series[0].At, 0)) {
@@ -414,7 +460,7 @@ func (m *trafficMonitor) snapshot(now time.Time) trafficSnapshot {
 	for name, count := range outcomes {
 		resp.Outcomes = append(resp.Outcomes, namedCount{Name: name, Count: count})
 	}
-	sortCounts(resp.Outcomes)
+	slices.SortFunc(resp.Outcomes, compareCounts)
 	total := func(item rankCount) uint64 { return item.total }
 	blocked := func(item rankCount) uint64 { return item.blocked }
 	resp.Rankings = map[string][]namedCount{
@@ -425,6 +471,9 @@ func (m *trafficMonitor) snapshot(now time.Time) trafficSnapshot {
 		"blocked_domains": topCounts(domains, blocked),
 		"failed_domains":  topCounts(domains, func(item rankCount) uint64 { return item.errors }),
 	}
+	clear(clients)
+	clear(subnets)
+	clear(domains)
 	for key, item := range forwarders {
 		resp.Forwarders = append(resp.Forwarders, forwarderStats{
 			forwarderKey: key, Attempts: item.attempts, Errors: item.errors, NXDomains: item.nxdomains,
@@ -443,9 +492,19 @@ func (m *trafficMonitor) snapshot(now time.Time) trafficSnapshot {
 	return resp
 }
 
+func (m *trafficMonitor) publishedSnapshot(now time.Time) trafficSnapshot {
+	m.snapshotMu.Lock()
+	defer m.snapshotMu.Unlock()
+	if m.published.IsZero() || trafficSlot(now) != trafficSlot(m.published) || now.Sub(m.published) >= time.Second {
+		m.cached = m.aggregate(now)
+		m.published = now
+	}
+	return m.cached
+}
+
 func (s *Server) handleTraffic(c *fiber.Ctx) error {
 	c.Set("Cache-Control", "no-store")
-	return c.JSON(s.traffic.snapshot(time.Now()))
+	return c.JSON(s.traffic.publishedSnapshot(time.Now()))
 }
 
 type queryFilter struct {
@@ -479,8 +538,8 @@ func (f queryFilter) matches(item recentQuery) bool {
 func (m *trafficMonitor) recentQueries(now time.Time, filter queryFilter) []recentQuery {
 	result := make([]recentQuery, 0, 100)
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.retention <= 0 {
+		m.mu.Unlock()
 		return result
 	}
 	cutoff := now.Add(-m.retention)
@@ -493,6 +552,7 @@ func (m *trafficMonitor) recentQueries(now time.Time, filter queryFilter) []rece
 			result = append(result, item)
 		}
 	}
+	m.mu.Unlock()
 	slices.SortFunc(result, func(a, b recentQuery) int {
 		return b.Time.Compare(a.Time)
 	})

@@ -1,20 +1,14 @@
-//go:build web
-
 package web
 
 import (
+	"net"
 	"strconv"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/wiredlush/luna-dns/pkg/config"
+	"github.com/wiredlush/luna-dns/pkg/database"
+	"github.com/wiredlush/luna-dns/pkg/engine"
 )
-
-type forwarderResponse struct {
-	ID      uint   `json:"id"`
-	Addr    string `json:"addr"`
-	Port    int    `json:"port"`
-	Network string `json:"network"`
-}
 
 type forwarderRequest struct {
 	Addr    string `json:"addr"`
@@ -28,11 +22,7 @@ func (s *Server) listForwarders(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to list forwarders"})
 	}
 
-	res := make([]forwarderResponse, len(forwarders))
-	for i, f := range forwarders {
-		res[i] = forwarderResponse{ID: f.ID, Addr: f.Addr, Port: f.Port, Network: f.Network}
-	}
-	return c.JSON(res)
+	return c.JSON(forwarders)
 }
 
 func (s *Server) createForwarder(c *fiber.Ctx) error {
@@ -41,62 +31,35 @@ func (s *Server) createForwarder(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid request"})
 	}
 
-	if req.Addr == "" {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Addr is required"})
+	if err := config.ValidateEndpoint(net.JoinHostPort(req.Addr, strconv.Itoa(req.Port)), req.Network, false); err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 	}
-	if req.Port <= 0 || req.Port > 65535 {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Valid port is required"})
-	}
-	if req.Network != "udp" && req.Network != "tcp" {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Network must be udp or tcp"})
-	}
-
-	f, err := s.db.CreateDnsForwarder(req.Addr, req.Port, req.Network)
+	var row *database.DnsForwarder
+	err := changeDNS(s, func(tx *database.Database) error {
+		var err error
+		row, err = tx.CreateDnsForwarder(req.Addr, req.Port, req.Network)
+		return err
+	}, loadForwarders, (*engine.Engine).SetForwarders)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to create forwarder"})
+		return dnsError(c, err)
 	}
-
-	s.syncForwarders()
-
-	return c.Status(fiber.StatusCreated).JSON(forwarderResponse{
-		ID: f.ID, Addr: f.Addr, Port: f.Port, Network: f.Network,
-	})
+	return c.Status(201).JSON(row)
 }
 
 func (s *Server) deleteForwarder(c *fiber.Ctx) error {
 	id, err := strconv.ParseUint(c.Params("id"), 10, 64)
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid id"})
+
 	}
-
-	if _, err := s.db.GetDnsForwarder(uint(id)); err != nil {
-		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Forwarder not found"})
-	}
-
-	if err := s.db.DeleteDnsForwarder(uint(id)); err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to delete forwarder"})
-	}
-
-	s.syncForwarders()
-
-	return c.JSON(fiber.Map{"ok": true})
-}
-
-func (s *Server) syncForwarders() {
-	eng := s.getEngine()
-	if eng == nil || !eng.Running() {
-		return
-	}
-
-	forwarders, err := s.db.ListDnsForwarders()
+	err = changeDNS(s, func(tx *database.Database) error {
+		if _, err := tx.GetDnsForwarder(uint(id)); err != nil {
+			return err
+		}
+		return tx.DeleteDnsForwarder(uint(id))
+	}, loadForwarders, (*engine.Engine).SetForwarders)
 	if err != nil {
-		return
+		return dnsError(c, err)
 	}
-
-	dnsServers := make([]config.DNS, len(forwarders))
-	for i, f := range forwarders {
-		dnsServers[i] = config.DNS{Addr: f.DialAddr(), Network: f.Network}
-	}
-
-	eng.SetForwarders(dnsServers)
+	return c.JSON(fiber.Map{"ok": true})
 }

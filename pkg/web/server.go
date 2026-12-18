@@ -1,5 +1,3 @@
-//go:build web
-
 package web
 
 import (
@@ -8,21 +6,16 @@ import (
 	"fmt"
 	"log"
 	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/gofiber/fiber/v2"
-	"github.com/gofiber/fiber/v2/middleware/filesystem"
 	"github.com/gofiber/fiber/v2/middleware/logger"
-	"github.com/wiredlush/luna-dns/pkg/config"
 	"github.com/wiredlush/luna-dns/pkg/database"
 	"github.com/wiredlush/luna-dns/pkg/engine"
 )
-
-var StartFunc func([]string) error
 
 type Server struct {
 	Addr         string
@@ -34,6 +27,8 @@ type Server struct {
 	sessions     *sessionStore
 	engine       *engine.Engine
 	mu           sync.RWMutex
+	changes      sync.Mutex
+	active       *database.DnsConfig
 	traffic      trafficMonitor
 	lastDNSError string
 }
@@ -44,36 +39,14 @@ func (s *Server) getEngine() *engine.Engine {
 	return s.engine
 }
 
-func defaultDBPath() (string, error) {
-	if exe, err := os.Executable(); err == nil {
-		legacy := filepath.Join(filepath.Dir(exe), "luna-dns.db")
-		if _, err := os.Stat(legacy); err == nil {
-			log.Printf("Using existing SQLite database at %s. To move it outside the build directory, stop Luna DNS, move the database, and set -db to the new path.", legacy)
-			return legacy, nil
-		} else if !os.IsNotExist(err) {
-			return "", err
-		}
-	}
-
-	configDir, err := os.UserConfigDir()
-	if err != nil {
-		return "", err
-	}
-	dir := filepath.Join(configDir, "luna-dns")
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return "", err
-	}
-	return filepath.Join(dir, "luna-dns.db"), nil
-}
-
-func startWeb(args []string) error {
+func Run(args []string) error {
 	fs := flag.NewFlagSet("luna-dns", flag.ExitOnError)
 
 	server := &Server{}
 	fs.StringVar(&server.Addr, "web-addr", ":8080", "Web server listen address")
 	fs.StringVar(&server.Cert, "web-cert", "", "TLS certificate path")
 	fs.StringVar(&server.Key, "web-key", "", "TLS key path")
-	fs.StringVar(&server.DB, "db", "", "SQLite database path (default: luna-dns/luna-dns.db in the user config directory)")
+	fs.StringVar(&server.DB, "db", "", "SQLite database path (default: luna-dns.db next to the executable)")
 
 	fs.DurationVar(&server.traffic.retention, "query-history", 15*time.Minute, "Recent query retention in memory (0 disables details, max 1h)")
 
@@ -85,14 +58,21 @@ func startWeb(args []string) error {
 		return fmt.Errorf("-query-history must be between 0 and 1h")
 	}
 	if fs.NArg() != 0 {
-		return fmt.Errorf("the web build does not accept a YAML configuration file; use luna-dns-cli <config.yml> for headless mode")
+		return fmt.Errorf("unexpected positional argument %q", fs.Arg(0))
 	}
 	if server.DB == "" {
-		path, err := defaultDBPath()
+		exe, err := os.Executable()
 		if err != nil {
-			return fmt.Errorf("resolve SQLite database path (or specify -db): %w", err)
+			return fmt.Errorf("locate executable (or specify -db): %w", err)
 		}
-		server.DB = path
+		server.DB = filepath.Join(filepath.Dir(exe), "luna-dns.db")
+		f, err := os.OpenFile(server.DB, os.O_CREATE|os.O_RDWR, 0600)
+		if err != nil {
+			return err
+		}
+		if err := f.Close(); err != nil {
+			return err
+		}
 	}
 
 	return server.Start()
@@ -116,8 +96,13 @@ func (s *Server) Start() error {
 		return err
 	}
 
+	ln, err := net.Listen("tcp", s.Addr)
+	if err != nil {
+		return err
+	}
 	s.db, err = database.Open(s.DB)
 	if err != nil {
+		ln.Close()
 		return err
 	}
 
@@ -125,29 +110,15 @@ func (s *Server) Start() error {
 	s.traffic.started = time.Now()
 
 	if dnsCfg, err := s.db.GetDnsConfig(); err == nil && dnsCfg.AutoStart {
-		dnsServers := s.loadForwarders()
-		cfg := &config.Config{
-			Addr:     dnsCfg.ListenAddr(),
-			Network:  dnsCfg.Network,
-			CacheTTL: dnsCfg.CacheTTL,
-			DNS:      dnsServers,
-			Hosts:    s.loadRecords(),
-		}
-		eng, err := engine.NewEngine(cfg)
-		if err != nil {
+		if err := s.startEngine(); err != nil {
 			s.lastDNSError = err.Error()
-			log.Printf("Failed to create DNS engine: %v", err)
-		} else {
-			eng.SetQueryObserver(s.traffic.record)
-			s.engine = eng
-			s.loadBlocklistIntoEngine(eng)
-			if err := eng.StartBackground(); err != nil {
-				s.lastDNSError = err.Error()
-				log.Printf("Failed to start DNS engine: %v", err)
-				s.engine = nil
-			}
+			log.Printf("Failed to start DNS engine: %v", err)
 		}
 	} else if err != nil {
+		ln.Close()
+		if pool, e := s.db.Conn().DB(); e == nil {
+			pool.Close()
+		}
 		return fmt.Errorf("read DNS configuration: %w", err)
 	} else {
 		log.Print("DNS resolver is stopped (auto-start disabled). Start it from the web dashboard.")
@@ -155,7 +126,7 @@ func (s *Server) Start() error {
 
 	s.app = fiber.New(fiber.Config{
 		DisableStartupMessage: true,
-		BodyLimit:             16 << 20, // 16MB
+		BodyLimit:             16 << 20,
 	})
 
 	s.app.Use(logger.New())
@@ -194,37 +165,12 @@ func (s *Server) Start() error {
 	s.app.Delete("/api/blocklist", s.clearBlocklist)
 	s.app.Post("/api/blocklist/upload", s.uploadBlocklist)
 
-	s.app.Use("/", filesystem.New(filesystem.Config{
-		Root:       http.FS(staticFS),
-		PathPrefix: "static",
-		Browse:     false,
-	}))
-
-	s.app.Use(func(c *fiber.Ctx) error {
-		data, err := staticFS.ReadFile("static/index.html")
-		if err != nil {
-			return c.SendStatus(fiber.StatusNotFound)
-		}
-
-		c.Set("Content-Type", "text/html")
-		return c.Send(data)
-	})
-
-	ln, err := net.Listen("tcp", s.Addr)
-	if err != nil {
-		return err
-	}
+	serveFrontend(s.app)
 
 	tlsLn := tls.NewListener(ln, &tls.Config{
 		Certificates: []tls.Certificate{tlsCert},
 	})
 
-	go func() {
-		log.Printf("Web server starting on https://%s", s.Addr)
-		if err := s.app.Listener(tlsLn); err != nil {
-			log.Printf("Web server error: %v", err)
-		}
-	}()
-
-	return nil
+	log.Printf("Web server starting on https://%s", ln.Addr())
+	return s.app.Listener(tlsLn)
 }

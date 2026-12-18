@@ -1,36 +1,65 @@
 package engine
 
 import (
-	"fmt"
-	"log"
+	"net"
+	"net/netip"
 
-	"github.com/miekg/dns"
+	"github.com/wiredlush/luna-dns/pkg/dns"
+	"github.com/wiredlush/luna-dns/pkg/entry"
 )
 
-func (e *Engine) query(message *dns.Msg, observation *QueryObservation) {
-	for _, q := range message.Question {
-		switch q.Qtype {
-		case dns.TypeA:
-			e.hostMu.RLock()
-			ip, err := e.hostTree.Search(q.Name[:len(q.Name)-1])
-			e.hostMu.RUnlock()
-			if ip == "" || err != nil {
-				e.forward(message, observation)
-				return
-			}
-			e.stats.CustomQueries.Add(1)
-			e.stats.RecordCustom()
-			log.Printf("%s: %s\n", q.Name[:len(q.Name)-1], ip)
+type responseBuffer struct {
+	dns.Msg
+	answer [1]dns.RR
+	a      dns.A
+	aaaa   dns.AAAA
+	ip     [4]byte
+}
 
-			rr, err := dns.NewRR(fmt.Sprintf("%s A %s", q.Name, ip))
-			if err == nil {
-				message.Answer = append(message.Answer, rr)
-				if observation != nil {
-					observation.Source = SourceLocal
+func (b *responseBuffer) ipv4(name string, ip [4]byte) {
+	b.ip = ip
+	b.a = dns.A{Hdr: dns.RR_Header{Name: name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 3600}, A: b.ip[:]}
+	b.answer[0] = &b.a
+	b.Answer = b.answer[:]
+}
+
+func (e *Engine) query(request *dns.Msg, reply *responseBuffer, obs *QueryObservation) {
+	q := request.Question[0]
+	name, valid := entry.CanonicalHost(q.Name)
+	if valid && q.Qclass == dns.ClassINET {
+		if q.Qtype == dns.TypeA {
+			e.hostMu.RLock()
+			ip := e.hostTree.LookupName(name)
+			e.hostMu.RUnlock()
+			if ip != "" {
+				if addr, err := netip.ParseAddr(ip); err == nil && addr.Is4() {
+					e.stats.CustomQueries.Add(1)
+					if obs != nil {
+						obs.Source = SourceLocal
+					}
+					reply.ipv4(q.Name, addr.As4())
+					return
 				}
 			}
-		default:
-			e.forward(message, observation)
+		}
+		e.blocklistMu.RLock()
+		blocked := e.blocklistTree.LookupName(name) != ""
+		e.blocklistMu.RUnlock()
+		if blocked {
+			e.stats.BlockedQueries.Add(1)
+			if obs != nil {
+				obs.Source = SourceBlocked
+			}
+			switch q.Qtype {
+			case dns.TypeA:
+				reply.ipv4(q.Name, [4]byte{})
+			case dns.TypeAAAA:
+				reply.aaaa = dns.AAAA{Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeAAAA, Class: dns.ClassINET, Ttl: 3600}, AAAA: net.IPv6zero}
+				reply.answer[0] = &reply.aaaa
+				reply.Answer = reply.answer[:]
+			}
+			return
 		}
 	}
+	e.forward(request, &reply.Msg, obs)
 }

@@ -1,41 +1,37 @@
 package cache
 
 import (
-	"log"
+	"context"
 	"time"
 )
 
-func (c *Cache) CacheRoutine() {
-	ticker := time.NewTicker(c.ttl + (1 * time.Second))
+func (c *Cache) Run(ctx context.Context) {
+	ticker := time.NewTicker(max(time.Second, min(c.ttl, time.Minute)))
 	defer ticker.Stop()
-
 	for {
 		select {
-		case <-c.stopCh:
+		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			log.Println("Cleaning old cache entries...")
-
-			deletedEntries := c.deleteOldEntries()
-			if deletedEntries > 0 {
-				log.Printf("Deleted %d entries from cache\n", deletedEntries)
-			}
+			c.deleteOldEntries()
 		}
 	}
 }
 
 func (c *Cache) deleteOldEntries() int {
-	c.Lock()
-	defer c.Unlock()
-
-	deletedEntries := 0
-	for hash, entry := range c.entries {
-		delta := time.Since(entry.createdAt)
-		if delta > c.ttl {
-			delete(c.entries, hash)
-			deletedEntries++
+	now := c.now()
+	count := 0
+	for i := range c.shards {
+		s := &c.shards[i]
+		s.Lock()
+		for _, elem := range s.entries {
+			item := elem.Value.(*cacheEntry)
+			if !now.Before(item.expires) && !item.retained(now, c.staleTTL) {
+				s.remove(elem)
+				count++
+			}
 		}
+		s.Unlock()
 	}
-
-	return deletedEntries
+	return count
 }

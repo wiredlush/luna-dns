@@ -1,19 +1,19 @@
-//go:build web
-
 package web
 
 import (
-	"bufio"
+	"errors"
+	"gorm.io/gorm"
 	"log"
 	"strconv"
 	"strings"
 
 	"github.com/gofiber/fiber/v2"
-	"github.com/wiredlush/luna-dns/pkg/blocklist"
+	"github.com/wiredlush/luna-dns/pkg/database"
 	"github.com/wiredlush/luna-dns/pkg/engine"
+	"github.com/wiredlush/luna-dns/pkg/entry"
 )
 
-const maxUploadSize = 15 << 20 // 15MB
+const maxUploadSize = 15 << 20
 
 func (s *Server) listBlocklist(c *fiber.Ctx) error {
 	limit := 20
@@ -36,6 +36,8 @@ func (s *Server) listBlocklist(c *fiber.Ctx) error {
 }
 
 func (s *Server) createBlocklistEntry(c *fiber.Ctx) error {
+	s.changes.Lock()
+	defer s.changes.Unlock()
 	var req struct {
 		Domain string `json:"domain"`
 	}
@@ -48,12 +50,15 @@ func (s *Server) createBlocklistEntry(c *fiber.Ctx) error {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Domain is required"})
 	}
 
+	if _, err := entry.NewEntry(req.Domain, ""); err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "Invalid domain format"})
+	}
 	entry, err := s.db.CreateBlocklistEntry(req.Domain)
 	if err != nil {
 		if strings.Contains(err.Error(), "UNIQUE") {
 			return c.Status(fiber.StatusConflict).JSON(fiber.Map{"error": "Domain already exists"})
 		}
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid domain format"})
+		return c.Status(500).JSON(fiber.Map{"error": "Failed to save entry"})
 	}
 
 	if eng := s.getEngine(); eng != nil && eng.Running() {
@@ -64,6 +69,8 @@ func (s *Server) createBlocklistEntry(c *fiber.Ctx) error {
 }
 
 func (s *Server) deleteBlocklistEntry(c *fiber.Ctx) error {
+	s.changes.Lock()
+	defer s.changes.Unlock()
 	id, err := strconv.ParseUint(c.Params("id"), 10, 64)
 	if err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Invalid id"})
@@ -71,6 +78,9 @@ func (s *Server) deleteBlocklistEntry(c *fiber.Ctx) error {
 
 	entry, err := s.db.GetBlocklistEntry(uint(id))
 	if err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return c.Status(500).JSON(fiber.Map{"error": "Failed to read entry"})
+		}
 		return c.Status(fiber.StatusNotFound).JSON(fiber.Map{"error": "Entry not found"})
 	}
 
@@ -86,11 +96,15 @@ func (s *Server) deleteBlocklistEntry(c *fiber.Ctx) error {
 }
 
 func (s *Server) clearBlocklist(c *fiber.Ctx) error {
+	s.changes.Lock()
+	defer s.changes.Unlock()
 	if err := s.db.DeleteAllBlocklistEntries(); err != nil {
 		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to clear blocklist"})
 	}
 
-	go s.syncBlocklist()
+	if eng := s.getEngine(); eng != nil {
+		eng.SetBlocklist(nil)
+	}
 
 	return c.JSON(fiber.Map{"ok": true})
 }
@@ -111,49 +125,33 @@ func (s *Server) uploadBlocklist(c *fiber.Ctx) error {
 	}
 	defer f.Close()
 
-	var domains []string
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		domain := blocklist.ParseLine(scanner.Text())
-		if domain == "" {
-			continue
-		}
-		domains = append(domains, strings.ToLower(domain))
+	s.changes.Lock()
+	defer s.changes.Unlock()
+	var builder *engine.BlocklistBuilder
+	var stage func([]string) error
+	if eng := s.getEngine(); eng != nil && eng.Running() {
+		builder = eng.NewBlocklistBuilder()
+		stage = func(domains []string) error { builder.Add(domains); return nil }
 	}
-
-	if err := scanner.Err(); err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "Failed to parse file"})
+	counts, err := s.db.ImportBlocklist(f, stage)
+	if errors.Is(err, database.ErrEmptyBlocklist) {
+		return c.Status(400).JSON(fiber.Map{"error": "No valid entries found in file", "skipped": counts.Skipped})
 	}
-
-	if len(domains) == 0 {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "No valid entries found in file"})
-	}
-
-	count, err := s.db.BulkCreateBlocklistEntries(domains)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "Failed to import entries"})
+		log.Printf("Blocklist import failed: %v", err)
+		return c.Status(500).JSON(fiber.Map{"error": "Failed to import entries"})
 	}
-
-	go s.syncBlocklist()
-
-	return c.JSON(fiber.Map{"imported": count})
+	if builder != nil && counts.Imported > 0 {
+		builder.Apply()
+	}
+	return c.JSON(counts)
 }
 
-func (s *Server) syncBlocklist() {
-	eng := s.getEngine()
-	if eng == nil || !eng.Running() {
-		return
-	}
-
-	s.loadBlocklistIntoEngine(eng)
-}
-
-func (s *Server) loadBlocklistIntoEngine(eng *engine.Engine) {
-	log.Println("Loading blocklist entries from database...")
+func (s *Server) loadBlocklistIntoEngine(eng *engine.Engine) error {
 	builder := eng.NewBlocklistBuilder()
-	s.db.IterateBlocklistDomains(1000, func(domains []string) error {
-		builder.Add(domains)
-		return nil
-	})
+	if err := s.db.IterateBlocklistDomains(1000, func(domains []string) error { builder.Add(domains); return nil }); err != nil {
+		return err
+	}
 	builder.Apply()
+	return nil
 }

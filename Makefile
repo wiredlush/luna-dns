@@ -1,15 +1,7 @@
-.PHONY: all web cli frontend clean
+.PHONY: all clean
 
-all: web
-
-web: frontend
-	CGO_ENABLED=0 go build -trimpath -ldflags="-w -s" -tags web -o build/luna-dns ./cmd/luna-dns
-
-cli:
-	CGO_ENABLED=0 go build -trimpath -ldflags="-w -s" -o build/luna-dns-cli ./cmd/luna-dns
-
-frontend:
-	cd web && npm ci && npm run build
+all:
+	CGO_ENABLED=0 go build -trimpath -ldflags="-w -s" -o build/luna-dns ./cmd/luna-dns
 
 clean:
-	rm -rf build pkg/web/static
+	rm -f build/luna-dns build/luna-dns.exe

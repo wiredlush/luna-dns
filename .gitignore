@@ -3,8 +3,8 @@ dist/
 build/
 coverage.out
 .DS_Store
-web/node_modules/
-web/dist/
-pkg/web/static/
+tests/browser/node_modules/
 *.db
+*.db-*
 *.txt
+!pkg/web/static/lucide-LICENSE.txt

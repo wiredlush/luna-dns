@@ -2,7 +2,7 @@ package entry
 
 import (
 	"fmt"
-	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -13,22 +13,53 @@ type Entry struct {
 	Subdomains []string
 }
 
+func Normalize(name string) string {
+	return strings.ToLower(strings.TrimSuffix(name, "."))
+}
+
 func NewEntry(host, ip string) (*Entry, error) {
-	domainRegex := regexp.MustCompile(`^(?:(?:(?:[\w_-]+|\*)\.)+[\w_-]+)|\*$`)
-	if !domainRegex.MatchString(host) {
+	host, ok := CanonicalHost(host)
+	if !ok {
 		return nil, fmt.Errorf("invalid host format: %s", host)
 	}
+	labels := strings.Split(host, ".")
+	slices.Reverse(labels)
+	return &Entry{Host: host, IP: ip, TLD: labels[0], Subdomains: labels[1:]}, nil
+}
 
-	elements := strings.Split(host, ".")
-	subdomains := []string{}
-	for i := len(elements) - 2; i >= 0; i-- {
-		subdomains = append(subdomains, elements[i])
+func CanonicalHost(host string) (string, bool) {
+	host = strings.TrimSuffix(host, ".")
+	if host == "*" {
+		return host, true
 	}
-
-	return &Entry{
-		Host:       host,
-		IP:         ip,
-		TLD:        elements[len(elements)-1],
-		Subdomains: subdomains,
-	}, nil
+	if len(host) > 253 {
+		return host, false
+	}
+	start := 0
+	if strings.HasPrefix(host, "*.") {
+		start = 2
+	}
+	fold := false
+	for i := start; i < len(host); i++ {
+		c := host[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '_', c == '-':
+		case c == '.':
+			if i == start || i-start > 63 {
+				return host, false
+			}
+			start = i + 1
+		case c >= 'A' && c <= 'Z':
+			fold = true
+		default:
+			return host, false
+		}
+	}
+	if start == 0 || start == len(host) || len(host)-start > 63 {
+		return host, false
+	}
+	if fold {
+		host = strings.ToLower(host)
+	}
+	return host, true
 }

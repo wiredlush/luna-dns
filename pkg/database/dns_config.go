@@ -1,16 +1,16 @@
-//go:build web
-
 package database
 
 import (
-	"fmt"
+	"net"
+	"strconv"
 
+	"github.com/wiredlush/luna-dns/pkg/config"
 	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
 )
 
 type DnsConfig struct {
+	config.Options
 	ID        uint   `gorm:"primaryKey" json:"id"`
 	Addr      string `gorm:"not null" json:"addr"`
 	Port      int    `gorm:"not null;default:5355" json:"port"`
@@ -20,7 +20,7 @@ type DnsConfig struct {
 }
 
 func (c *DnsConfig) ListenAddr() string {
-	return fmt.Sprintf("%s:%d", c.Addr, c.Port)
+	return net.JoinHostPort(c.Addr, strconv.Itoa(c.Port))
 }
 
 func (d *Database) GetDnsConfig() (*DnsConfig, error) {
@@ -30,45 +30,47 @@ func (d *Database) GetDnsConfig() (*DnsConfig, error) {
 		return nil, result.Error
 	}
 
+	cfg.Options.Defaults()
 	return &cfg, nil
 }
 
 func (d *Database) seedDefaultDnsConfig() error {
 	var count int64
-	d.db.Model(&DnsConfig{}).Count(&count)
+	if err := d.db.Model(&DnsConfig{}).Count(&count).Error; err != nil {
+		return err
+	}
 	if count > 0 {
 		return nil
 	}
 
-	return d.db.Create(&DnsConfig{
+	cfg := DnsConfig{
 		ID:       1,
 		Addr:     "0.0.0.0",
 		Port:     53,
 		Network:  "udp",
 		CacheTTL: 14400,
-	}).Error
+	}
+	cfg.Options.Defaults()
+	if err := d.db.Create(&cfg).Error; err != nil {
+		return err
+	}
+	return d.seedDefaultDnsForwarders()
 }
 
 func (d *Database) SetDnsAutoStart(autoStart bool) error {
-	return d.db.Model(&DnsConfig{}).Where("id = 1").Update("auto_start", autoStart).Error
+	return configUpdated(d.db.Model(&DnsConfig{}).Where("id = 1").Update("auto_start", autoStart))
 }
 
-func (d *Database) SaveDnsConfig(addr string, port int, network string, cacheTTL int64) (*DnsConfig, error) {
-	cfg := DnsConfig{
-		ID:       1,
-		Addr:     addr,
-		Port:     port,
-		Network:  network,
-		CacheTTL: cacheTTL,
-	}
-
-	result := d.db.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "id"}},
-		DoUpdates: clause.AssignmentColumns([]string{"addr", "port", "network", "cache_ttl"}),
-	}).Create(&cfg)
+func configUpdated(result *gorm.DB) error {
 	if result.Error != nil {
-		return nil, result.Error
+		return result.Error
 	}
+	if result.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
 
-	return &cfg, nil
+func (d *Database) SaveDnsConfig(cfg *DnsConfig) error {
+	return configUpdated(d.db.Model(&DnsConfig{}).Where("id = 1").Select("*").Omit("id", "auto_start").Updates(cfg))
 }

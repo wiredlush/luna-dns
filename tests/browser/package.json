@@ -1,0 +1,6 @@
+{
+  "name": "luna-dns-browser-tests",
+  "private": true,
+  "scripts": { "test": "node browser.mjs" },
+  "devDependencies": { "playwright-core": "1.66.0" }
+}

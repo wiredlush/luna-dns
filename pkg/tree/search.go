@@ -1,53 +1,37 @@
 package tree
 
 import (
+	"fmt"
+	"strings"
+
 	"github.com/wiredlush/luna-dns/pkg/entry"
 )
 
 func (t *Tree) Search(domain string) (string, error) {
-	entry, err := entry.NewEntry(domain, "")
-	if err != nil {
-		return "", err
+	name, ok := entry.CanonicalHost(domain)
+	if !ok {
+		return "", fmt.Errorf("invalid host format: %s", domain)
 	}
-
-	return t.searchEntry(entry), nil
+	return t.LookupName(name), nil
 }
 
-func (t *Tree) searchEntry(entry *entry.Entry) string {
-	foundTLD, wildcard := searchNode(&t.tlds, entry.TLD)
-	if wildcard {
-		return foundTLD.ip
-	}
+func (t *Tree) Lookup(e *entry.Entry) string { return t.LookupName(e.Host) }
 
-	if foundTLD != nil {
-		current := foundTLD
-		for index, subdomain := range entry.Subdomains {
-			foundNode, wildcard := searchNode(&current.children, subdomain)
-			switch {
-			case wildcard:
-				return foundNode.ip
-			case foundNode == nil:
-				return ""
-			case index == len(entry.Subdomains)-1:
-				return foundNode.ip
+func (t *Tree) LookupName(name string) string {
+	if ip, ok := t.exact[name]; ok {
+		return ip.Value()
+	}
+	if len(t.wildcards) != 0 {
+		for {
+			i := strings.IndexByte(name, '.')
+			if i < 0 {
+				break
 			}
-			current = foundNode
+			name = name[i+1:]
+			if ip, ok := t.wildcards[name]; ok {
+				return ip.Value()
+			}
 		}
 	}
-
-	return ""
-}
-
-func searchNode(nodes *map[string]*node, key string) (*node, bool) {
-	wildcardNode, ok := (*nodes)["*"]
-	if ok {
-		return wildcardNode, true
-	}
-
-	node, ok := (*nodes)[key]
-	if !ok {
-		return nil, false
-	}
-
-	return node, false
+	return t.fallback
 }

@@ -1,14 +1,15 @@
-//go:build web
-
 package database
 
 import (
+	"sync/atomic"
+
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 )
 
 type Database struct {
-	db *gorm.DB
+	db               *gorm.DB
+	nextAuditCleanup atomic.Int64
 }
 
 func (d *Database) Conn() *gorm.DB {
@@ -21,6 +22,17 @@ func Open(path string) (*Database, error) {
 		return nil, err
 	}
 
+	pool, err := db.DB()
+	if err != nil {
+		return nil, err
+	}
+	pool.SetMaxOpenConns(1)
+	initialized := false
+	defer func() {
+		if !initialized {
+			pool.Close()
+		}
+	}()
 	d := &Database{db: db}
 
 	err = db.AutoMigrate(
@@ -35,17 +47,20 @@ func Open(path string) (*Database, error) {
 		return nil, err
 	}
 
+	if err := normalizeBlocklist(db); err != nil {
+		return nil, err
+	}
 	if err := d.seedDefaultAdmin(); err != nil {
 		return nil, err
 	}
 
-	if err := d.seedDefaultDnsConfig(); err != nil {
+	if err := d.Transaction((*Database).seedDefaultDnsConfig); err != nil {
 		return nil, err
 	}
-
-	if err := d.seedDefaultDnsForwarders(); err != nil {
-		return nil, err
-	}
-
+	initialized = true
 	return d, nil
+}
+
+func (d *Database) Transaction(fn func(*Database) error) error {
+	return d.db.Transaction(func(tx *gorm.DB) error { return fn(&Database{db: tx}) })
 }

@@ -4,8 +4,6 @@
 build/
 dist/
 assets/
-web/node_modules/
-web/dist/
-pkg/web/static/
+tests/
 *.db
 *.db-*

@@ -9,6 +9,7 @@ const (
 	SourceCache     QuerySource = "cache"
 	SourceBlocked   QuerySource = "blocked"
 	SourceForwarded QuerySource = "forwarded"
+	SourceCoalesced QuerySource = "coalesced"
 	SourceOther     QuerySource = "other"
 )
 
@@ -32,11 +33,20 @@ type QueryObservation struct {
 	Attempts  []ForwarderAttempt
 }
 
-// SetQueryObserver installs an observer before the resolver starts.
 func (e *Engine) SetQueryObserver(observer func(QueryObservation)) {
 	e.observeQuery = observer
 }
 
 func (e *Engine) ListenAddress() (addr, network string) {
+	e.life.Lock()
+	defer e.life.Unlock()
+	if e.run != nil && !e.run.started.IsZero() && !e.run.stopping {
+		if ln := e.run.server.Listener; ln != nil {
+			return ln.Addr().String(), e.network
+		}
+		if conn := e.run.server.PacketConn; conn != nil {
+			return conn.LocalAddr().String(), e.network
+		}
+	}
 	return e.addr, e.network
 }

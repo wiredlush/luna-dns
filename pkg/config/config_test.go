@@ -1,80 +1,43 @@
 package config
 
-import (
-	"os"
-	"reflect"
-	"testing"
-)
+import "testing"
 
-func TestConfig(t *testing.T) {
-	writeFile := func(t *testing.T, content []byte) string {
-		tmpFile, err := os.CreateTemp(".", "luna-dns_test")
-		if err != nil {
-			t.Fatal(err)
+func TestResolverOptions(t *testing.T) {
+	var defaults Options
+	defaults.Defaults()
+	if defaults.CacheCapacity != 16384 || defaults.AttemptMS != 2000 || defaults.BudgetMS != 4000 {
+		t.Fatalf("unexpected defaults: %+v", defaults)
+	}
+	custom := Options{StaleTTL: 30, QueryLog: true, DisablePrefetch: true, CacheCapacity: 32, AttemptMS: 100, BudgetMS: 500}
+	got := custom
+	got.Defaults()
+	if got != custom || got.Validate() != nil {
+		t.Fatalf("invalid custom settings: %+v", got)
+	}
+	for _, update := range []func(*Options){
+		func(o *Options) { o.StaleTTL = -1 },
+		func(o *Options) { o.StaleTTL = 86401 },
+		func(o *Options) { o.CacheCapacity = 0 },
+		func(o *Options) { o.CacheCapacity = 1000001 },
+		func(o *Options) { o.AttemptMS = 0 },
+		func(o *Options) { o.BudgetMS = 99 },
+		func(o *Options) { o.BudgetMS = 60001 },
+	} {
+		opts := custom
+		update(&opts)
+		if opts.Validate() == nil {
+			t.Errorf("accepted invalid settings: %+v", opts)
 		}
+	}
+}
 
-		_, err = tmpFile.Write(content)
-		if err != nil {
-			t.Fatal(err)
+func TestResolverAddresses(t *testing.T) {
+	for _, addr := range []string{"999.999.999.999:53", "localhost:0", ":53"} {
+		if ValidateEndpoint(addr, "udp", false) == nil {
+			t.Errorf("accepted invalid forwarder %q", addr)
 		}
-
-		return tmpFile.Name()
 	}
-
-	filePath := writeFile(t, []byte(`addr: 0.0.0.0:5353
-network: tcp
-debug: true
-dns:
-  - addr: "8.8.8.8:53"
-    network: "udp"
-hosts:
-  - host: google.com
-    ip: 127.0.0.1
-  - host: "*.test.com"
-    ip: 127.0.0.1
-blocklists:
-  - http://127.0.0.1/test.txt`))
-	defer os.Remove(filePath)
-
-	config, err := Load(filePath)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if config.Addr != "0.0.0.0:5353" {
-		t.Fatal()
-	}
-	if config.Network != "tcp" {
-		t.Fatal()
-	}
-	if !reflect.DeepEqual(config.DNS, []DNS{
-		{
-			Addr:    "8.8.8.8:53",
-			Network: "udp",
-		},
-	}) {
-		t.Fatal()
-	}
-	if !reflect.DeepEqual(config.Hosts, []Host{
-		{
-			Host: "google.com",
-			IP:   "127.0.0.1",
-		},
-		{
-			Host: "*.test.com",
-			IP:   "127.0.0.1",
-		},
-	}) {
-		t.Fatal()
-	}
-	if !reflect.DeepEqual(config.Blocklists, []string{
-		"http://127.0.0.1/test.txt",
-	}) {
-		t.Fatal()
-	}
-
-	_, err = Load("ne/not_existent_path_i_hope")
-	if err == nil {
-		t.Fatal()
+	if ValidateHost("test.example", "bad") == nil {
+		t.Error("accepted invalid address for A record")
 	}
 }

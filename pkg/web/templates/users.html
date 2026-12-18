@@ -1,0 +1,39 @@
+<template id="users">
+  <div class="accounts">
+    <div data-users-error hidden></div>
+    <dialog class="modal" aria-label="New user">
+      <div>
+        <div class="account-heading">
+          <h2><i data-icon="UserPlus" data-size="18"></i> Add User</h2>
+          <button type="button" class="close" aria-label="Close" data-close><i data-icon="X" data-size="18"></i></button>
+        </div>
+        <form>
+          <input class="input" type="text" name="username" placeholder="Username" autocomplete="username" required autofocus>
+          <input class="input" type="password" name="password" placeholder="Password" autocomplete="new-password" required>
+          <span class="field-error" style="font-size:.85rem" role="alert" hidden></span>
+          <button class="btn" style="align-self:flex-end" type="submit">Create</button>
+        </form>
+      </div>
+    </dialog>
+    <section class="card">
+      <h2 class="card-title"><i data-icon="Users" data-size="18"></i> Users</h2>
+      <div style="overflow-x:auto">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th><span class="th-inner"><i data-icon="User" data-size="12"></i> Username</span></th>
+              <th><span class="th-inner"><i data-icon="Calendar" data-size="12"></i> Created</span></th>
+              <th style="width:1%"></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td class="empty-row" colspan="3">No users</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="account-actions" style="margin-top:.75rem">
+        <button class="btn" type="button" data-add><i data-icon="Plus" data-size="14"></i> Add User</button>
+      </div>
+    </section>
+  </div>
+</template>
